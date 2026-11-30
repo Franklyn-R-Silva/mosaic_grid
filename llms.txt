@@ -1,6 +1,6 @@
 # mosaic_grid
 
-> A Flutter package of lazy grids whose tiles size themselves: aligned rows that grow to their tallest tile, masonry columns, tiles that span several columns, paging (header, footer, `onEndReached`) and jump-to-item (`MosaicController`). No aspect ratio and no fixed extent to tune, no `IntrinsicHeight`, no dependencies beyond Flutter. Flutter 3.32 or later, all six platforms, vertical or horizontal, right-to-left.
+> A Flutter package with a lazy grid like `GridView`, but every tile sizes itself: aligned rows that grow to their tallest tile, Pinterest-style masonry, tiles that span several columns, paging (header, footer, `onEndReached`) and jump-to-item (`MosaicController`). No aspect ratio and no fixed extent to tune, no `IntrinsicHeight`, no dependencies beyond Flutter. Flutter 3.32 or later, all six platforms, vertical or horizontal, right-to-left.
 
 Install with `flutter pub add mosaic_grid` and `import 'package:mosaic_grid/mosaic_grid.dart';`. The pieces:
 

@@ -9,9 +9,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-android%20%7C%20ios%20%7C%20web%20%7C%20windows%20%7C%20macos%20%7C%20linux-4F46E5)
 
-**Lazy Flutter grids whose tiles size themselves.** Aligned rows that grow to
-their tallest card, masonry columns, tiles that span several columns, paging
-and jump-to-item — in one widget, with no dependencies beyond Flutter.
+**Like Flutter's `GridView`, but every tile sizes itself — in aligned rows or
+Pinterest-style masonry.** Rows grow to their tallest card, tiles can span
+several columns, and paging and jump-to-item are built in: one lazy widget,
+with no dependencies beyond Flutter.
 
 <p align="center">
   <a href="https://franklyn-r-silva.github.io/mosaic_grid/"><img
