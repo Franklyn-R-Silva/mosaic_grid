@@ -2,6 +2,32 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
+## 0.1.5
+
+### Fixes
+
+- `onEndReached` fires when it is set while the view already sits near the
+  end. A callback gated on a flag — `isOnline ? loadMore : null` — that came
+  back with the same `itemCount` was never called until the user scrolled,
+  because nothing else told the grid to look at the end again. A page that
+  already fired for this `itemCount` is still not asked for twice.
+- `MosaicGrid` rejects a negative `columnGap`, `rowGap` or
+  `endReachedThreshold` in debug builds, at the line that passes it. A
+  negative gap used to fail inside the package, and a negative threshold
+  silently kept `onEndReached` from ever firing.
+
+### Docs
+
+- `SliverMosaicGrid` and `MosaicController` have code examples in the API
+  reference: the grid in a `CustomScrollView` after a `SliverAppBar`, and a
+  jump to an item.
+
+### Tests
+
+- The default padding of `MosaicGrid` — the `MediaQuery` padding along the
+  scroll axis, the cross-axis padding handed to the tiles — is covered for
+  both axes.
+
 ## 0.1.4
 
 No changes to the package code: this release brings the new README to

@@ -19,6 +19,29 @@ import '../rendering/render_sliver_mosaic.dart';
 /// and lets it choose its own height. There is no aspect ratio to tune and
 /// nothing to cut off when a tile grows.
 ///
+/// {@tool snippet}
+///
+/// A catalog under a large app bar, inside a padded sliver.
+///
+/// ```dart
+/// CustomScrollView(
+///   slivers: [
+///     const SliverAppBar.large(title: Text('Catalog')),
+///     SliverPadding(
+///       padding: const EdgeInsets.all(16),
+///       sliver: SliverMosaicGrid.builder(
+///         columns: const MosaicColumns.minExtent(180),
+///         columnGap: 12,
+///         rowGap: 12,
+///         itemCount: products.length,
+///         itemBuilder: (context, i) => ProductCard(products[i]),
+///       ),
+///     ),
+///   ],
+/// )
+/// ```
+/// {@end-tool}
+///
 /// Use it inside a [CustomScrollView]. For a ready-made scroll view with a
 /// header, a footer and end-of-list loading, see `MosaicGrid`.
 class SliverMosaicGrid extends StatefulWidget {
@@ -245,6 +268,26 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
 /// Give it to a `SliverMosaicGrid` or `MosaicGrid`, then call [jumpToIndex] or
 /// [animateToIndex]. The grid measures every item up to the target first, so
 /// the item lands exactly where asked even if it was never on screen.
+///
+/// {@tool snippet}
+///
+/// ```dart
+/// final mosaic = MosaicController();
+///
+/// MosaicGrid.builder(
+///   controller: mosaic,
+///   itemCount: products.length,
+///   itemBuilder: (context, i) => ProductCard(products[i]),
+/// );
+///
+/// // Later, from a button or a search result:
+/// await mosaic.animateToIndex(
+///   120,
+///   duration: const Duration(milliseconds: 600),
+///   alignment: 0.5, // centred in the viewport
+/// );
+/// ```
+/// {@end-tool}
 ///
 /// A controller drives one grid at a time. While a grid is being replaced by
 /// another one with the same controller — a new key, an [AnimatedSwitcher] —

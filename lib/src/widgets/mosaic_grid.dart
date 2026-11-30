@@ -71,7 +71,10 @@ class MosaicGrid extends StatefulWidget {
     this.dragStartBehavior = DragStartBehavior.start,
     this.restorationId,
     this.clipBehavior = Clip.hardEdge,
-  }) : itemCount = children.length,
+  }) : assert(columnGap >= 0),
+       assert(rowGap >= 0),
+       assert(endReachedThreshold >= 0),
+       itemCount = children.length,
        itemBuilder = ((BuildContext context, int index) => children[index]),
        findItemIndexCallback = ((Key key) {
          final index = children.indexWhere((Widget child) => child.key == key);
@@ -112,7 +115,10 @@ class MosaicGrid extends StatefulWidget {
     this.dragStartBehavior = DragStartBehavior.start,
     this.restorationId,
     this.clipBehavior = Clip.hardEdge,
-  }) : assert(itemCount >= 0);
+  }) : assert(itemCount >= 0),
+       assert(columnGap >= 0),
+       assert(rowGap >= 0),
+       assert(endReachedThreshold >= 0);
 
   /// The number of items in the grid.
   final int itemCount;
@@ -143,8 +149,9 @@ class MosaicGrid extends StatefulWidget {
 
   /// Called when the view comes within [endReachedThreshold] of the end.
   ///
-  /// That covers scrolling there, a first page too short to fill the view,
-  /// and a new page that still does not fill it.
+  /// That covers scrolling there, a first page too short to fill the view, a
+  /// new page that still does not fill it, and the callback being set while
+  /// the view already sits near the end.
   ///
   /// It does not repeat while the view stays near the end with the same
   /// [itemCount], so a page that is loading — or that failed — is not asked
@@ -154,7 +161,8 @@ class MosaicGrid extends StatefulWidget {
   /// first page is the app's to load.
   final VoidCallback? onEndReached;
 
-  /// How close to the end, in logical pixels, [onEndReached] fires.
+  /// How close to the end, in logical pixels, [onEndReached] fires. Must not
+  /// be negative.
   final double endReachedThreshold;
 
   /// What the items were loaded for — a search term, a filter, a request
@@ -242,8 +250,12 @@ class _MosaicGridState extends State<MosaicGrid> {
     if (newList) {
       _endReachedAt = null;
     }
+    // A callback set while the view already sits at the end changes no scroll
+    // metric either.
     if (widget.onEndReached != null &&
-        (newList || widget.itemCount != oldWidget.itemCount)) {
+        (newList ||
+            widget.itemCount != oldWidget.itemCount ||
+            oldWidget.onEndReached == null)) {
       _scheduleEndCheck();
     }
   }
