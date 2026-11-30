@@ -1001,6 +1001,90 @@ void main() {
       expect(rectOf(tester, 0), const Rect.fromLTWH(0, 0, 150, 20));
       expect(rectOf(tester, 2), const Rect.fromLTWH(0, 20, 150, 30));
     });
+
+    testWidgets(
+      'fires when the callback is set while the view sits at the end',
+      (tester) async {
+        var calls = 0;
+        Future<void> pumpGrid({required bool online}) => tester.pumpWidget(
+          harness(
+            MosaicGrid.builder(
+              padding: EdgeInsets.zero,
+              onEndReached: online ? () => calls += 1 : null,
+              itemCount: 2, // one row, nothing to scroll
+              itemBuilder: (_, i) => box(i, 100),
+            ),
+          ),
+        );
+        await pumpGrid(online: false);
+        await tester.pump();
+        expect(calls, 0);
+
+        await pumpGrid(online: true);
+        await tester.pump();
+        expect(calls, 1);
+
+        // Set again for the same item count: that page was already asked for.
+        await pumpGrid(online: false);
+        await pumpGrid(online: true);
+        await tester.pump();
+        expect(calls, 1);
+      },
+    );
+
+    test('rejects negative gaps and thresholds', () {
+      Widget tile(BuildContext context, int i) => box(i, 10);
+      final grids = <Widget Function()>[
+        () =>
+            MosaicGrid.builder(itemCount: 1, itemBuilder: tile, columnGap: -1),
+        () => MosaicGrid.builder(itemCount: 1, itemBuilder: tile, rowGap: -1),
+        () => MosaicGrid.builder(
+          itemCount: 1,
+          itemBuilder: tile,
+          endReachedThreshold: -1,
+        ),
+        () => MosaicGrid(columnGap: -1, children: const []),
+        () => MosaicGrid(rowGap: -1, children: const []),
+        () => MosaicGrid(endReachedThreshold: -1, children: const []),
+      ];
+      for (final grid in grids) {
+        expect(grid, throwsAssertionError);
+      }
+    });
+
+    testWidgets('pads along the scroll axis from MediaQuery by default', (
+      tester,
+    ) async {
+      EdgeInsets? seen;
+      Future<void> pumpGrid(Axis axis) => tester.pumpWidget(
+        harness(
+          MediaQuery(
+            data: const MediaQueryData(
+              padding: EdgeInsets.fromLTRB(10, 20, 30, 40),
+            ),
+            child: MosaicGrid.builder(
+              key: ValueKey(axis), // a fresh grid for each axis
+              scrollDirection: axis,
+              itemCount: 4,
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  seen = MediaQuery.paddingOf(context);
+                }
+                return box(i, 50, axis: axis);
+              },
+            ),
+          ),
+        ),
+      );
+
+      await pumpGrid(Axis.vertical);
+      expect(rectOf(tester, 0), const Rect.fromLTWH(0, 20, 150, 50));
+      expect(seen, const EdgeInsets.fromLTRB(10, 0, 30, 0));
+
+      await pumpGrid(Axis.horizontal);
+      expect(rectOf(tester, 0), const Rect.fromLTWH(10, 0, 50, 300));
+      expect(seen, const EdgeInsets.fromLTRB(0, 20, 0, 40));
+    });
   });
 }
 
