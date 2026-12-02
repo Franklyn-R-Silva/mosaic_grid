@@ -121,6 +121,9 @@ tool/
   `MosaicController`, paging. The `harness()`, `box()` and `rectOf()` helpers
   at the top lay a grid out at a fixed size and read back where each tile
   landed.
+- `test/accessibility_test.dart` — Flutter's accessibility guidelines
+  (`meetsGuideline`: labels, tap target sizes, text contrast) on grids of
+  tappable cards, in rows and masonry.
 
 ### Guidelines
 
