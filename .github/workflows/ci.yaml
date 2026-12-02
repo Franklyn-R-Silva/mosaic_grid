@@ -106,6 +106,33 @@ jobs:
       - name: Run tests
         run: flutter test
 
+  ios:
+    name: build iOS
+    runs-on: macos-latest
+    # A release iOS build takes minutes, not seconds; this leaves room for a
+    # slow macOS runner without letting a hung one burn the six-hour default.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      # Only the web runner of the example is checked in (see .gitignore), so
+      # the iOS one is generated here. It never overwrites lib/ or pubspec.yaml.
+      - name: Generate the example's iOS runner
+        working-directory: example
+        run: flutter create --platforms=ios .
+
+      # A device build (arm64), not a simulator one: it compiles the package
+      # into the same kind of binary a user ships. No signing identity exists
+      # on the runner, and none is needed to prove the code builds for iOS.
+      - name: Build the example for iOS
+        working-directory: example
+        run: flutter build ios --release --no-codesign
+
   pana:
     name: pana
     runs-on: ubuntu-latest

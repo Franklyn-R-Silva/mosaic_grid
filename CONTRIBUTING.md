@@ -172,6 +172,7 @@ Every pull request runs these:
 | `test (stable)` | the suite on the current stable Flutter |
 | `test (beta)` | the suite on the next Flutter |
 | `min Flutter (3.32.0)` | analyze and the suite on the oldest Flutter `pubspec.yaml` claims |
+| `build iOS` | `flutter build ios --no-codesign` of the example on macOS, its iOS runner generated in the job |
 | `build demo` | `flutter build web` of the example, the app behind the live demo |
 | `pana` | pub.dev's scorer; fails on any pub point below the maximum (160/160) |
 | `dependency review` | fails if the PR adds a package or action with a known vulnerability |
@@ -211,6 +212,14 @@ Dependabot opens one grouped PR a month for the GitHub Actions and one for pub
 (the package and `example/`). Updates wait seven days after a release, so a
 hijacked one is usually pulled before it reaches a PR. They go through the same
 checks as anything else.
+
+## How I use AI
+
+- I use Claude Code to draft code, tests and docs.
+- I read and review every diff myself and run the tests before merging. Each PR
+  says where I checked it by hand, or that I didn't.
+- Commits made with AI help keep their `Co-Authored-By: Claude` trailer, so it
+  stays visible in the history.
 
 ## License
 
