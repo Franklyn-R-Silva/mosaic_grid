@@ -210,6 +210,14 @@ Dependabot opens one grouped PR a month for the GitHub Actions and one for pub
 hijacked one is usually pulled before it reaches a PR. They go through the same
 checks as anything else.
 
+## How I use AI
+
+- I use Claude Code to draft code, tests and docs.
+- I read and review every diff myself and run the tests before merging. Each PR
+  says where I checked it by hand, or that I didn't.
+- Commits made with AI help keep their `Co-Authored-By: Claude` trailer, so it
+  stays visible in the history.
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under the
