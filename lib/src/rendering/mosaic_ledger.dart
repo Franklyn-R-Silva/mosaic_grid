@@ -88,7 +88,8 @@ abstract class MosaicLedger {
   /// Must be called with the span of the next item before measuring it.
   ///
   /// In the rows layout this closes the open row when the item would not fit
-  /// in it, which may commit items without measuring the next one.
+  /// in it, which may commit items without measuring the next one — and
+  /// reopens a row it closed that way when the item fits after all.
   void prepare(int span);
 
   /// Records the next item, of [span] columns and [naturalExtent] along the
@@ -141,6 +142,11 @@ class RowsLedger extends MosaicLedger {
   // Whether the last row was closed only because the list ran out.
   bool _closedAtEnd = false;
 
+  // Whether [prepare] closed the last row for an item not added yet. That
+  // item's span may change before it is added, so the row may take it after
+  // all.
+  bool _closedEarly = false;
+
   @override
   bool matches(MosaicLayout layout) => layout is MosaicRowsLayout;
 
@@ -185,8 +191,17 @@ class RowsLedger extends MosaicLedger {
   @override
   void prepare(int span) {
     final clamped = clampSpan(span);
+    if (_closedEarly && _rowColumnsUsed.last + clamped <= columnCount) {
+      // It fits now: reopen the row, which only held items before this one.
+      _openFirst = _rowFirst.removeLast();
+      _openUsed = _rowColumnsUsed.removeLast();
+      _rowOffset.removeLast();
+      _rowExtent.removeLast();
+      _closedEarly = false;
+    }
     if (_openFirst != null && _openUsed + clamped > columnCount) {
       _commitOpenRow();
+      _closedEarly = true;
     }
   }
 
@@ -194,6 +209,7 @@ class RowsLedger extends MosaicLedger {
   void add(int span, double naturalExtent) {
     final clamped = clampSpan(span);
     prepare(clamped);
+    _closedEarly = false;
     _closedAtEnd = false;
     _openFirst ??= _itemNatural.length;
     _itemRow.add(_rowFirst.length);
@@ -270,6 +286,7 @@ class RowsLedger extends MosaicLedger {
     _openFirst = null;
     _openUsed = 0;
     _closedAtEnd = false;
+    _closedEarly = false;
   }
 
   @override

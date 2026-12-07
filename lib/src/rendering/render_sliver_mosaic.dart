@@ -162,7 +162,8 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
 
   // How many items past the cache extent may be kept alive while measuring
   // ahead for [locate]. Past that, the grid stops holding on to children and
-  // measures them one at a time.
+  // measures them one at a time. Also how far from the live children a
+  // measured item may be and still be joined to them, rather than drop them.
   static const int _maxOvershoot = 32;
 
   // How long one layout may spend measuring items. Items are measured in index
@@ -330,7 +331,15 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
         _replay(previous, ledger);
       }
       if (anchor != null) {
-        _fill(ledger, start, end, mustCommit: anchor.index);
+        // Only the anchor: the band is in the old placement's coordinates
+        // until the correction lands, and filling it would release the tiles
+        // on screen, losing their state.
+        _fill(
+          ledger,
+          double.negativeInfinity,
+          double.negativeInfinity,
+          mustCommit: anchor.index,
+        );
         final correction = _anchorCorrection(ledger, anchor);
         if (correction != null) {
           geometry = SliverGeometry(scrollOffsetCorrection: correction);
@@ -381,50 +390,43 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       _continueNextFrame();
     }
 
-    var leading = double.infinity;
     var trailing = 0.0;
     for (var child = firstChild; child != null; child = childAfter(child)) {
       final index = indexOf(child);
       if (index >= ledger.committedCount) {
         continue;
       }
-      final offset = ledger.slotOffset(index);
-      leading = math.min(leading, offset);
-      trailing = math.max(trailing, offset + ledger.slotExtent(index));
+      trailing = math.max(
+        trailing,
+        ledger.slotOffset(index) + ledger.slotExtent(index),
+      );
     }
     final complete = ledger.committedCount >= _count;
     final scrollExtent = complete
         ? ledger.contentExtent
         : math.max(_estimateExtent(ledger), trailing);
 
-    if (leading == double.infinity) {
-      geometry = SliverGeometry(
-        scrollExtent: scrollExtent,
-        maxPaintExtent: scrollExtent,
-        hasVisualOverflow: true,
-      );
-    } else {
-      final paintExtent = calculatePaintOffset(
+    // The grid owns all of its scroll extent on screen, not just the part its
+    // live tiles cover: a row gap at the top of the view, or rows still being
+    // measured, must not let the next sliver move up into the grid.
+    geometry = SliverGeometry(
+      scrollExtent: scrollExtent,
+      paintExtent: calculatePaintOffset(
         constraints,
-        from: leading,
-        to: trailing,
-      );
-      final cacheExtent = calculateCacheOffset(
+        from: 0.0,
+        to: scrollExtent,
+      ),
+      cacheExtent: calculateCacheOffset(
         constraints,
-        from: leading,
-        to: trailing,
-      );
-      geometry = SliverGeometry(
-        scrollExtent: scrollExtent,
-        paintExtent: paintExtent,
-        cacheExtent: cacheExtent,
-        maxPaintExtent: scrollExtent,
-        hasVisualOverflow:
-            trailing >
-                constraints.scrollOffset + constraints.remainingPaintExtent ||
-            constraints.scrollOffset > 0.0,
-      );
-    }
+        from: 0.0,
+        to: scrollExtent,
+      ),
+      maxPaintExtent: scrollExtent,
+      hasVisualOverflow:
+          trailing >
+              constraints.scrollOffset + constraints.remainingPaintExtent ||
+          constraints.scrollOffset > 0.0,
+    );
 
     if (complete && lastChild != null && indexOf(lastChild!) == _count - 1) {
       childManager.setDidUnderflow(true);
@@ -492,7 +494,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
         // Closing the open row was all that was missing.
         break;
       }
-      final natural = _measure(index, span);
+      final natural = _measure(ledger, index, span);
       if (natural == null) {
         _count = index;
         break;
@@ -554,19 +556,41 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   /// Lays out item [index] with a free main axis and returns its natural
   /// extent, creating the child if needed. Returns null if there is no such
   /// item.
-  double? _measure(int index, int span) {
+  double? _measure(MosaicLedger ledger, int index, int span) {
     final childConstraints = _cellConstraints(span);
     var child = _childAt(index);
     if (child != null) {
       child.layout(childConstraints, parentUsesSize: true);
-    } else if (lastChild != null && indexOf(lastChild!) == index - 1) {
-      child = insertAndLayoutChild(
-        childConstraints,
-        after: lastChild,
-        parentUsesSize: true,
-      );
+    } else if (lastChild != null &&
+        index > indexOf(lastChild!) &&
+        index - indexOf(lastChild!) <= _maxOvershoot) {
+      // Right after the live children, or a few measured items past them that
+      // an earlier window dropped — a quick scroll down after scrolling up.
+      // Build the ones in between rather than drop the live children, which
+      // would lose their state.
+      do {
+        final next = indexOf(lastChild!) + 1;
+        child = insertAndLayoutChild(
+          next == index
+              ? childConstraints
+              : _cellConstraints(ledger.spanOf(next)),
+          after: lastChild,
+          parentUsesSize: true,
+        );
+      } while (child != null && indexOf(child) < index);
+    } else if (firstChild != null &&
+        index < indexOf(firstChild!) &&
+        indexOf(firstChild!) - index <= _maxOvershoot &&
+        indexOf(firstChild!) < _count) {
+      // Just before them: a rows truncate reaches back to the row above.
+      do {
+        child = insertAndLayoutLeadingChild(
+          childConstraints,
+          parentUsesSize: true,
+        );
+      } while (child != null && indexOf(child) > index);
     } else {
-      // Not adjacent to the live children: start a fresh run at [index].
+      // Far from the live children: start a fresh run at [index].
       if (firstChild != null) {
         collectGarbage(childCount, 0);
       }
@@ -583,21 +607,19 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   /// Returns the first index whose natural extent or span no longer matches
   /// the ledger, or null if everything matched.
   int? _place(MosaicLedger ledger, double start, double end) {
+    // Called on every layout, even with no child to drop: it is also what
+    // releases the children that no longer ask to be kept alive.
     final window = ledger.window(start, end);
     if (window == null) {
-      if (childCount > 0) {
-        collectGarbage(childCount, 0);
-      }
+      collectGarbage(childCount, 0);
       return null;
     }
     final (first, last) = window;
 
-    if (firstChild != null) {
-      collectGarbage(
-        calculateLeadingGarbage(firstIndex: first),
-        calculateTrailingGarbage(lastIndex: last),
-      );
-    }
+    collectGarbage(
+      calculateLeadingGarbage(firstIndex: first),
+      calculateTrailingGarbage(lastIndex: last),
+    );
     if (firstChild == null && !addInitialChild(index: first)) {
       // The list is shorter than the ledger thought.
       _count = first;

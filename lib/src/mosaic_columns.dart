@@ -74,7 +74,10 @@ final class MosaicMinExtentColumns extends MosaicColumns {
   @override
   int resolve(double crossAxisExtent, double gap) {
     // n tiles and n - 1 gaps must fit: n * minExtent + (n - 1) * gap <= extent.
-    final fit = ((crossAxisExtent + gap) / (minExtent + gap)).floor();
+    // The tolerance keeps an exact fit exact: 367.2 / 122.4 is 2.9999999999999996.
+    final fit =
+        ((crossAxisExtent + gap) / (minExtent + gap) + precisionErrorTolerance)
+            .floor();
     final count = fit < 1 ? 1 : fit;
     final cap = maxCount;
     return cap != null && count > cap ? cap : count;
@@ -106,7 +109,10 @@ final class MosaicMaxExtentColumns extends MosaicColumns {
   @override
   int resolve(double crossAxisExtent, double gap) {
     // The smallest n with n * maxExtent + (n - 1) * gap >= extent.
-    final count = ((crossAxisExtent + gap) / (maxExtent + gap)).ceil();
+    // The tolerance keeps an exact fit exact: 419.2 / 209.6 is 2.0000000000000004.
+    final count =
+        ((crossAxisExtent + gap) / (maxExtent + gap) - precisionErrorTolerance)
+            .ceil();
     return count < 1 ? 1 : count;
   }
 

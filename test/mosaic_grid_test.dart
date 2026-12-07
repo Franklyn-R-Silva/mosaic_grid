@@ -46,6 +46,107 @@ Matcher rectCloseTo(Rect expected) => isA<Rect>()
 
 void main() {
   group('rows', () {
+    testWidgets('a quick scroll down after scrolling up keeps the tiles', (
+      tester,
+    ) async {
+      final inits = <int, int>{};
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            scrollController: controller,
+            columns: const MosaicColumns.count(3),
+            addAutomaticKeepAlives: false,
+            itemCount: 300,
+            itemBuilder: (_, i) => _Counted(i, 100, inits),
+          ),
+        ),
+      );
+      controller.jumpTo(1000); // measures up to item 56
+      await tester.pump();
+      controller.jumpTo(700); // the live tiles end at item 47
+      await tester.pump();
+      final before = Map<int, int>.of(inits);
+
+      controller.jumpTo(1100); // a mouse wheel notch, or a fast fling
+      await tester.pump();
+      for (var i = 33; i < 48; i++) {
+        expect(inits[i], before[i], reason: 'item $i was built again');
+      }
+    });
+
+    testWidgets('a row gap at the top of the view still belongs to the grid', (
+      tester,
+    ) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            controller: controller,
+            slivers: [
+              SliverMosaicGrid.builder(
+                columns: const MosaicColumns.count(1),
+                // Wider than the 250 px cache extent, so no row reaches back
+                // over the top of the view.
+                rowGap: 300,
+                itemCount: 100,
+                itemBuilder: (_, i) => box(i, 100),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.jumpTo(360); // between rows [0, 100] and [400, 500]
+      await tester.pump();
+      final sliver = tester.renderObject<RenderSliver>(
+        find.byType(SliverMosaicGrid),
+      );
+      expect(sliver.geometry!.paintExtent, 600);
+    });
+
+    testWidgets('a tile that resizes keeps its state, as do the others', (
+      tester,
+    ) async {
+      final inits = <int, int>{};
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Future<void> pumpGrid(double extentOf2) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            scrollController: controller,
+            columns: const MosaicColumns.count(3),
+            addAutomaticKeepAlives: false,
+            itemCount: 60,
+            // Item 2 is two columns wide and does not fit after items 0 and
+            // 1, so the first row closes with a column to spare.
+            columnSpan: (i) => i == 2 ? 2 : 1,
+            itemBuilder: (_, i) => _Counted(i, i == 2 ? extentOf2 : 100, inits),
+          ),
+        ),
+      );
+      await pumpGrid(100);
+      controller.jumpTo(400);
+      await tester.pump();
+      // Built tiles, on screen or in the cache extent.
+      Finder built(int i) => find.byKey(ValueKey<int>(i), skipOffstage: false);
+      expect(
+        built(0),
+        findsNothing,
+        reason: 'the first row is out of the cache',
+      );
+      final before = Map<int, int>.of(inits);
+
+      await pumpGrid(150);
+      expect(tester.getSize(built(2)).height, 150);
+      for (final i in [2, 3, 4, 5]) {
+        expect(inits[i], before[i], reason: 'item $i was built again');
+      }
+    });
+
     testWidgets('each row is as tall as its tallest tile', (tester) async {
       const extents = [50.0, 80.0, 30.0, 40.0, 40.0, 40.0, 10.0];
       await tester.pumpWidget(
@@ -496,6 +597,36 @@ void main() {
   });
 
   group('MosaicColumns', () {
+    testWidgets('a new column count keeps the tiles on screen alive', (
+      tester,
+    ) async {
+      final inits = <int, int>{};
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Future<void> pumpColumns(int count) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            scrollController: controller,
+            columns: MosaicColumns.count(count),
+            addAutomaticKeepAlives: false,
+            itemCount: 300,
+            itemBuilder: (_, i) => _Counted(i, 100, inits),
+          ),
+        ),
+      );
+      await pumpColumns(2);
+      controller.jumpTo(3000); // items 60 to 71 on screen
+      await tester.pump();
+      final before = Map<int, int>.of(inits);
+
+      await pumpColumns(3);
+      expect(rectOf(tester, 60).top, closeTo(0, 1e-6));
+      for (var i = 60; i < 72; i++) {
+        expect(inits[i], before[i], reason: 'item $i was built again');
+      }
+    });
+
     testWidgets('changing the column count keeps the first visible tile put', (
       tester,
     ) async {
@@ -645,6 +776,27 @@ void main() {
   });
 
   group('MosaicController', () {
+    testWidgets('a newer jump wins over one still in flight', (tester) async {
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            itemCount: 3000,
+            itemBuilder: (_, i) => box(i, varied(i)),
+          ),
+        ),
+      );
+      final first = mosaic.jumpToIndex(10);
+      await tester.pump();
+      final second = mosaic.jumpToIndex(2000);
+      await tester.pumpAndSettle();
+      await first;
+      await second;
+      expect(rectOf(tester, 2000).top, closeTo(0, 0.5));
+    });
+
     testWidgets('jumpToIndex lands on items never built before', (
       tester,
     ) async {
@@ -792,6 +944,60 @@ void main() {
   });
 
   group('MosaicGrid', () {
+    testWidgets('a header, footer or padding that comes and goes keeps tiles', (
+      tester,
+    ) async {
+      final inits = <int, int>{};
+      Future<void> pumpGrid({
+        Widget? header,
+        Widget? footer,
+        EdgeInsets? padding = EdgeInsets.zero,
+      }) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: padding,
+            header: header,
+            footer: footer,
+            addAutomaticKeepAlives: false,
+            itemCount: 20,
+            itemBuilder: (_, i) => _Counted(i, 100, inits),
+          ),
+        ),
+      );
+      await pumpGrid();
+      await pumpGrid(footer: const SizedBox(height: 50));
+      await pumpGrid(header: const SizedBox(height: 50));
+      await pumpGrid(padding: null);
+      await pumpGrid();
+      expect(inits[0], 1);
+    });
+
+    testWidgets('fires again for a list emptied and refilled to its length', (
+      tester,
+    ) async {
+      var calls = 0;
+      Future<void> pumpCount(int count) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            onEndReached: () => calls += 1,
+            itemCount: count,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await pumpCount(2); // one row in a 600 px view
+      await tester.pump();
+      expect(calls, 1);
+
+      // A refresh clears the list, and the new first page is as long.
+      await pumpCount(0);
+      await tester.pump();
+      await pumpCount(2);
+      await tester.pump();
+      expect(calls, 2);
+    });
+
     testWidgets('header and footer scroll with the tiles', (tester) async {
       await tester.pumpWidget(
         harness(
@@ -1116,4 +1322,29 @@ class _RenderCountLayouts extends RenderProxyBox {
     onLayout();
     super.performLayout();
   }
+}
+
+class _Counted extends StatefulWidget {
+  const _Counted(this.index, this.extent, this.inits);
+
+  final int index;
+  final double extent;
+
+  /// How many times each item's state was created.
+  final Map<int, int> inits;
+
+  @override
+  State<_Counted> createState() => _CountedState();
+}
+
+class _CountedState extends State<_Counted> {
+  @override
+  void initState() {
+    super.initState();
+    widget.inits.update(widget.index, (n) => n + 1, ifAbsent: () => 1);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      SizedBox(key: ValueKey<int>(widget.index), height: widget.extent);
 }

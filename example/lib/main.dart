@@ -66,6 +66,9 @@ class GalleryShell extends StatefulWidget {
 class _GalleryShellState extends State<GalleryShell> {
   late int _index = widget.initialIndex;
 
+  // The pages move between two layouts at 720 px; the key keeps their state.
+  final _pagesKey = GlobalKey();
+
   static const _destinations = [
     (Icons.storefront_outlined, Icons.storefront_rounded, 'Catalog'),
     (Icons.dashboard_outlined, Icons.dashboard_rounded, 'Board'),
@@ -75,6 +78,7 @@ class _GalleryShellState extends State<GalleryShell> {
   @override
   Widget build(BuildContext context) {
     final pages = IndexedStack(
+      key: _pagesKey,
       index: _index,
       children: const [CatalogPage(), BoardPage(), PlaygroundPage()],
     );

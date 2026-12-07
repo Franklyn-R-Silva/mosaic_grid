@@ -243,19 +243,25 @@ class _MosaicGridState extends State<MosaicGrid> {
 
   bool _endCheckScheduled = false;
 
+  // Keeps the grid's state and measurements when the tree above it changes
+  // shape: a header, footer or padding that comes and goes.
+  final GlobalKey _gridKey = GlobalKey();
+
   @override
   void didUpdateWidget(MosaicGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final newList = widget.endReachedKey != oldWidget.endReachedKey;
-    if (newList) {
+    // Any new count re-arms it, even one it already fired at: a list that was
+    // emptied and refilled to the same length is a new list.
+    final listChanged =
+        widget.endReachedKey != oldWidget.endReachedKey ||
+        widget.itemCount != oldWidget.itemCount;
+    if (listChanged) {
       _endReachedAt = null;
     }
     // A callback set while the view already sits at the end changes no scroll
     // metric either.
     if (widget.onEndReached != null &&
-        (newList ||
-            widget.itemCount != oldWidget.itemCount ||
-            oldWidget.onEndReached == null)) {
+        (listChanged || oldWidget.onEndReached == null)) {
       _scheduleEndCheck();
     }
   }
@@ -312,6 +318,7 @@ class _MosaicGridState extends State<MosaicGrid> {
   @override
   Widget build(BuildContext context) {
     final grid = SliverMosaicGrid.builder(
+      key: _gridKey,
       itemCount: widget.itemCount,
       itemBuilder: widget.itemBuilder,
       columns: widget.columns,
