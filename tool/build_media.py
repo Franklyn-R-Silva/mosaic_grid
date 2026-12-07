@@ -25,10 +25,11 @@ def _frames(scene: str) -> tuple[list[Path], list[int]]:
     directory = FRAMES / scene
     files = sorted(directory.glob("*.png"))
     durations_file = directory / "durations.txt"
-    if durations_file.exists():
-        durations = [int(x) for x in durations_file.read_text().split()]
-    else:
-        durations = [100] * len(files)
+    # Every capture writes durations.txt when it finishes; without it the
+    # capture stopped partway and the frames are incomplete.
+    if not files or not durations_file.exists():
+        raise SystemExit(f"{scene}: no finished capture in {directory}")
+    durations = [int(x) for x in durations_file.read_text().split()]
     if len(durations) != len(files):
         raise SystemExit(f"{scene}: {len(files)} frames, {len(durations)} durations")
     return files, durations

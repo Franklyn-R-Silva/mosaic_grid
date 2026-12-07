@@ -2,6 +2,52 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
+## 0.1.6
+
+### Fixes
+
+- Tiles on screen keep their state — text being typed, an expanded section,
+  a playing animation — where the grid used to build them again from
+  scratch: when a tile changes size after a row that a wide tile did not fit
+  in, when the column count changes while scrolled down, and on a quick
+  scroll down (a mouse wheel notch, a fast fling) after scrolling back up.
+- A header, footer or padding that comes and goes —
+  `footer: hasMore ? const LoadingRow() : null` — no longer rebuilds the
+  whole grid and forgets every position it had measured.
+- In `MosaicLayout.rows`, a row closed early for a wide tile takes that tile
+  after all if it comes back narrower (`columnSpan` changed, or the item was
+  replaced) instead of leaving a column empty for good.
+- A sliver after the grid no longer moves up over it when the top of the
+  view sits in a row gap wider than the cache extent, or while a long jump
+  is still being measured.
+- `onEndReached` fires again for a list emptied and refilled to the same
+  length, such as a pull-to-refresh whose first page is as long as before.
+- A newer `jumpToIndex` or `animateToIndex` wins over one still in flight
+  instead of being undone by it.
+- `MosaicColumns.minExtent` and `MosaicColumns.maxExtent` give the right
+  count at a width the tiles fill exactly, which floating-point rounding
+  used to put one column off (`minExtent(120)` with a 2.4 gap at 364.8).
+- Children that stop asking to be kept alive are released even while the
+  grid has no tile in view.
+
+### Example
+
+- The gallery keeps each page's state when the window crosses 720 px.
+- The media capture script loads the SDK fonts on case-sensitive file
+  systems, and `tool/build_media.py` stops on a capture that did not finish
+  instead of building a cut-short GIF.
+
+### Docs
+
+- The README and `llms.txt` open with what the package is next to
+  `GridView`: a grid whose tiles size themselves, in aligned rows or
+  masonry.
+
+### Tests
+
+- Grids of tappable cards meet Flutter's accessibility guidelines: tap
+  target size, labelled tap targets and text contrast.
+
 ## 0.1.5
 
 ### Fixes

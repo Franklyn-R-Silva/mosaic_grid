@@ -455,18 +455,19 @@ Future<void> _loadFonts() async {
       ByteData.sublistView(await File(path).readAsBytes());
 
   final roboto = FontLoader('Roboto');
-  for (final weight in ['light', 'regular', 'medium', 'bold', 'black']) {
-    roboto.addFont(bytes('$fonts/roboto-$weight.ttf'));
+  // The SDK's file names, case included: Linux file systems tell them apart.
+  for (final weight in ['Light', 'Regular', 'Medium', 'Bold', 'Black']) {
+    roboto.addFont(bytes('$fonts/Roboto-$weight.ttf'));
   }
   await roboto.load();
   await (FontLoader(
     'MaterialIcons',
-  )..addFont(bytes('$fonts/materialicons-regular.otf'))).load();
+  )..addFont(bytes('$fonts/MaterialIcons-Regular.otf'))).load();
 
   const consolas = 'C:/Windows/Fonts/consola.ttf';
   final mono = File(consolas).existsSync()
       ? consolas
-      : '$fonts/robotocondensed-regular.ttf';
+      : '$fonts/RobotoCondensed-Regular.ttf';
   await (FontLoader('monospace')..addFont(bytes(mono))).load();
 }
 

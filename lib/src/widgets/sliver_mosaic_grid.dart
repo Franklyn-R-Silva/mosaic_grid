@@ -137,6 +137,10 @@ class SliverMosaicGrid extends StatefulWidget {
 }
 
 class _SliverMosaicGridState extends State<SliverMosaicGrid> {
+  // Bumped by every reveal, so an older one still in flight stops instead of
+  // undoing the newer one.
+  int _revealGeneration = 0;
+
   @override
   void initState() {
     super.initState();
@@ -170,11 +174,12 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
     Curve curve = Curves.easeInOut,
   }) async {
     RangeError.checkValueInInterval(index, 0, widget.itemCount - 1, 'index');
+    final generation = ++_revealGeneration;
     // The first move may land on an estimate — the grid only knows exact
     // positions for what it has measured — so check again once the viewport
     // has laid out there, and correct.
     for (var attempt = 0; attempt < 6; attempt++) {
-      if (!mounted) {
+      if (!mounted || generation != _revealGeneration) {
         return;
       }
       final renderSliver = _renderSliver;
@@ -183,7 +188,7 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
         return;
       }
       final location = await renderSliver.locate(index);
-      if (location == null || !mounted) {
+      if (location == null || !mounted || generation != _revealGeneration) {
         return;
       }
       final position = scrollable.position;
@@ -200,7 +205,7 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
       }
       if (duration != null && attempt == 0) {
         await position.animateTo(target, duration: duration, curve: curve);
-        if (!mounted) {
+        if (!mounted || generation != _revealGeneration) {
           return;
         }
         if ((position.pixels - target).abs() >= 0.5 && !position.atEdge) {

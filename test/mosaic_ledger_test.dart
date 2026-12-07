@@ -27,6 +27,12 @@ void main() {
       expect(columns.resolve(871, 10), 3);
     });
 
+    test('an exact fit is exact despite rounding', () {
+      // 3 * 120 + 2 * 2.4 and 2 * 200 + 9.6 are not exact in binary.
+      expect(const MosaicColumns.minExtent(120).resolve(364.8, 2.4), 3);
+      expect(const MosaicColumns.maxExtent(200).resolve(409.6, 9.6), 2);
+    });
+
     test('equality', () {
       expect(
         const MosaicColumns.minExtent(380, maxCount: 3),
@@ -78,6 +84,21 @@ void main() {
       expect(ledger.committedCount, 0);
       ledger.prepare(2);
       expect(ledger.committedCount, 1);
+    });
+
+    test('a row closed by prepare takes the item if its span shrinks', () {
+      // Item 2 is wide when the row closes, then narrow when it is added.
+      final ledger = RowsLedger(columnCount: 3, rowGap: 0)
+        ..add(1, 10)
+        ..add(1, 10)
+        ..prepare(2);
+      expect(ledger.committedCount, 2);
+      ledger
+        ..prepare(1)
+        ..add(1, 30);
+      expect(ledger.rowCount, 1);
+      expect(ledger.columnOf(2), 2);
+      expect(ledger.slotExtent(0), 30);
     });
 
     test('truncate drops the whole row that holds the index', () {
