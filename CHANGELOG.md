@@ -2,7 +2,7 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
-## Unreleased
+## 0.1.6
 
 ### Fixes
 
@@ -36,6 +36,17 @@
 - The media capture script loads the SDK fonts on case-sensitive file
   systems, and `tool/build_media.py` stops on a capture that did not finish
   instead of building a cut-short GIF.
+
+### Docs
+
+- The README and `llms.txt` open with what the package is next to
+  `GridView`: a grid whose tiles size themselves, in aligned rows or
+  masonry.
+
+### Tests
+
+- Grids of tappable cards meet Flutter's accessibility guidelines: tap
+  target size, labelled tap targets and text contrast.
 
 ## 0.1.5
 
