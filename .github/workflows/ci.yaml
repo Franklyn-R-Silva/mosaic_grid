@@ -84,7 +84,7 @@ jobs:
       # tests are added; lowering it to get a PR through defeats the check.
       - name: Check coverage
         run: |
-          awk -F: -v floor=0 '
+          awk -F: -v floor=85 '
             /^LF:/ { total += $2 }
             /^LH:/ { hit += $2 }
             END {
