@@ -6,7 +6,7 @@ two-line issue with a screenshot is enough to start.
 
 - **Something broke, or you want a feature?**
   [Open an issue](https://github.com/Franklyn-R-Silva/mosaic_grid/issues/new/choose).
-  Only "what happened" is required.
+  Only "what happened" and one checkbox are required.
 - **A question, or not sure it is a bug?** Ask in
   [Discussions](https://github.com/Franklyn-R-Silva/mosaic_grid/discussions/categories/q-a).
 - **Want to write code or docs?** Pick an issue labelled
