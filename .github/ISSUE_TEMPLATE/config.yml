@@ -1,4 +1,4 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
   - name: 💬 Ask a question
     url: https://github.com/Franklyn-R-Silva/mosaic_grid/discussions/categories/q-a
@@ -6,3 +6,9 @@ contact_links:
   - name: 🙌 Show what you built
     url: https://github.com/Franklyn-R-Silva/mosaic_grid/discussions/categories/show-and-tell
     about: A screenshot of your grid, a layout recipe. It helps the next person.
+  - name: 📚 Documentation
+    url: https://pub.dev/documentation/mosaic_grid/latest/
+    about: The README and the API reference.
+  - name: 🔒 Report a security problem
+    url: https://github.com/Franklyn-R-Silva/mosaic_grid/security/advisories/new
+    about: Privately, as SECURITY.md describes. Never in a public issue.

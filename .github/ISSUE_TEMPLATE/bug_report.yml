@@ -2,22 +2,39 @@ name: 🐛 Bug report
 description: A tile in the wrong place, a jump, an overflow, a crash
 title: "[Bug]: "
 labels: ["bug"]
+type: Bug
 assignees: ["Franklyn-R-Silva"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Only the first box is required — a short report
+        Thanks for reporting! Only the first box and the checkbox at the end are required — a short report
         is better than none, and follow-up questions are fine.
         Not sure it is a bug? Ask in [Discussions](https://github.com/Franklyn-R-Silva/mosaic_grid/discussions/categories/q-a).
+        For a security problem, do not open an issue: [report it privately](https://github.com/Franklyn-R-Silva/mosaic_grid/security/advisories/new).
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: What the grid did, and what you expected instead. A screenshot or screen recording helps a lot for layout bugs.
+      description: What the grid did, and what you expected instead. A screenshot or screen recording helps a lot for layout bugs. If you'd like to send the fix yourself, say so.
       placeholder: After loading the second page, the first row of the new page overlaps ...
     validations:
       required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Optional. What to do, in order, to see it happen.
+      placeholder: |
+        1. ...
+        2. ...
+        3. See the error
+  - type: input
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Optional. A link to a repository or gist that shows the problem; a minimal one makes the fix fast.
+      placeholder: "https://github.com/<you>/<repro>"
   - type: textarea
     id: sample
     attributes:
@@ -42,3 +59,10 @@ body:
         - Windows
         - macOS
         - Linux
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/Franklyn-R-Silva/mosaic_grid/issues?q=is%3Aissue) and this is not one of them.
+          required: true
