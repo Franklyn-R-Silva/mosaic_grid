@@ -71,20 +71,17 @@ void main() {
     _scrollPosition(find.byType(CatalogPage)).jumpTo(420);
     await recorder.hold(const Duration(milliseconds: 700), fps: 10);
 
-    Future<void> resize(double from, double to, Duration duration) async {
-      const fps = 15;
-      final frames = duration.inMilliseconds * fps ~/ 1000;
-      for (var f = 1; f <= frames; f++) {
-        final t = Curves.easeInOut.transform(f / frames);
-        width.value = from + (to - from) * t;
-        await tester.pump(const Duration(milliseconds: 1000 ~/ fps));
-        await recorder.shot(ms: 1000 ~/ fps);
-      }
-    }
-
-    await resize(400, 1200, const Duration(milliseconds: 2800));
+    await recorder.sweep(
+      width,
+      to: 1200,
+      duration: const Duration(milliseconds: 2800),
+    );
     await recorder.hold(const Duration(milliseconds: 1000), fps: 10);
-    await resize(1200, 620, const Duration(milliseconds: 1800));
+    await recorder.sweep(
+      width,
+      to: 620,
+      duration: const Duration(milliseconds: 1800),
+    );
     await recorder.hold(const Duration(milliseconds: 900), fps: 10);
     await recorder.finish();
   });
@@ -212,7 +209,56 @@ void main() {
     await recorder.pumpFor(const Duration(milliseconds: 300));
     await recorder.shot();
     await recorder.finish();
+
+    // The same cards while the system text size grows: the GridView cuts
+    // more off every card, the rows grow with their tallest card.
+    final textScale = ValueNotifier<double>(1);
+    addTearDown(textScale.dispose);
+    final gif = await _Recorder.start(
+      tester,
+      'textscale',
+      const Size(860, 760),
+    );
+    await gif.pumpApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: galleryTheme(Brightness.light),
+        home: _Comparison(textScale: textScale),
+      ),
+    );
+    await gif.hold(const Duration(milliseconds: 1000), fps: 10);
+    await gif.sweep(
+      textScale,
+      to: 1.5,
+      duration: const Duration(milliseconds: 2400),
+    );
+    await gif.hold(const Duration(milliseconds: 1400), fps: 10);
+    await gif.sweep(
+      textScale,
+      to: 1,
+      duration: const Duration(milliseconds: 1600),
+    );
+    await gif.hold(const Duration(milliseconds: 400), fps: 10);
+    await gif.finish();
     FlutterError.onError = previous;
+  });
+
+  testWidgets('README banner', (tester) async {
+    final recorder = await _Recorder.start(
+      tester,
+      'still_banner',
+      const Size(1280, 400),
+    );
+    await recorder.pumpApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: galleryTheme(Brightness.light),
+        home: const Scaffold(body: _Banner()),
+      ),
+    );
+    await recorder.pumpFor(const Duration(milliseconds: 300));
+    await recorder.shot();
+    await recorder.finish();
   });
 }
 
@@ -293,6 +339,22 @@ class _Recorder {
     }
   }
 
+  /// Moves [value] to [to] over [duration], capturing every frame.
+  Future<void> sweep(
+    ValueNotifier<double> value, {
+    required double to,
+    required Duration duration,
+    int fps = 15,
+  }) async {
+    final from = value.value;
+    final frames = duration.inMilliseconds * fps ~/ 1000;
+    for (var f = 1; f <= frames; f++) {
+      value.value = from + (to - from) * Curves.easeInOut.transform(f / frames);
+      await tester.pump(Duration(milliseconds: 1000 ~/ fps));
+      await shot(ms: 1000 ~/ fps);
+    }
+  }
+
   /// Captures one frame, shown for [ms] milliseconds in the GIF.
   Future<void> shot({int ms = 100}) async {
     _durations.add(ms);
@@ -358,13 +420,34 @@ class _ResizableWindow extends StatelessWidget {
 }
 
 class _Comparison extends StatelessWidget {
-  const _Comparison();
+  const _Comparison({this.textScale});
 
   static final _products = List.generate(12, Product.sample);
+
+  /// The cards' text size, animated for the GIF; the still keeps the
+  /// default and has no text size bar.
+  final ValueNotifier<double>? textScale;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scale = textScale;
+    Widget scaled(Widget grid) {
+      if (scale == null) {
+        return grid;
+      }
+      return ValueListenableBuilder<double>(
+        valueListenable: scale,
+        builder: (context, value, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(value)),
+          child: child!,
+        ),
+        child: grid,
+      );
+    }
+
     Widget panel(String title, String subtitle, Color accent, Widget grid) {
       return Expanded(
         child: Padding(
@@ -402,7 +485,7 @@ class _Comparison extends StatelessWidget {
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
-                    child: grid,
+                    child: scaled(grid),
                   ),
                 ),
               ),
@@ -412,35 +495,223 @@ class _Comparison extends StatelessWidget {
       );
     }
 
+    final panels = Row(
+      children: [
+        panel(
+          'GridView',
+          'childAspectRatio: 0.72 — every card the same height',
+          const Color(0xFFB3261E),
+          GridView.builder(
+            padding: const EdgeInsets.all(10),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              childAspectRatio: 0.72,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+            ),
+            itemCount: _products.length,
+            itemBuilder: (_, i) => ProductCard(product: _products[i]),
+          ),
+        ),
+        panel(
+          'MosaicGrid',
+          'MosaicLayout.rows() — each row fits its tallest card',
+          const Color(0xFF2E9E62),
+          MosaicGrid.builder(
+            padding: const EdgeInsets.all(10),
+            columnGap: 10,
+            rowGap: 10,
+            itemCount: _products.length,
+            itemBuilder: (_, i) => ProductCard(product: _products[i]),
+          ),
+        ),
+      ],
+    );
+    if (scale == null) {
+      return Scaffold(body: panels);
+    }
     return Scaffold(
-      body: Row(
+      body: Column(
         children: [
-          panel(
-            'GridView',
-            'childAspectRatio: 0.72 — every card the same height',
-            const Color(0xFFB3261E),
-            GridView.builder(
-              padding: const EdgeInsets.all(10),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 0.72,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 2),
+            child: ValueListenableBuilder<double>(
+              valueListenable: scale,
+              builder: (context, value, _) => Row(
+                children: [
+                  Icon(Icons.format_size, color: theme.colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Text('System text size', style: theme.textTheme.titleSmall),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: LinearProgressIndicator(
+                      value: value - 0.5, // 100% halfway, 150% full
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Text(
+                    '${(value * 100).round()}%',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
-              itemCount: _products.length,
-              itemBuilder: (_, i) => ProductCard(product: _products[i]),
             ),
           ),
-          panel(
-            'MosaicGrid',
-            'MosaicLayout.rows() — each row fits its tallest card',
-            const Color(0xFF2E9E62),
-            MosaicGrid.builder(
-              padding: const EdgeInsets.all(10),
-              columnGap: 10,
-              rowGap: 10,
-              itemCount: _products.length,
-              itemBuilder: (_, i) => ProductCard(product: _products[i]),
+          Expanded(child: panels),
+        ],
+      ),
+    );
+  }
+}
+
+/// The README's title banner. The mosaic on the right is a MosaicGrid.
+class _Banner extends StatelessWidget {
+  const _Banner();
+
+  @override
+  Widget build(BuildContext context) {
+    const ink = Color(0xFF1B1740);
+    const indigo = Color(0xFF4F46E5);
+    Widget chip(String label) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xD9FFFFFF),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: const Color(0x334F46E5)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF3730A3),
+        ),
+      ),
+    );
+
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFEEF0FF), Color(0xFFE2DEFA)],
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Tilted, running off the right edge, fading out under the title.
+          Positioned(
+            left: 600,
+            top: -160,
+            right: -160,
+            bottom: -160,
+            // The tilted grid reaches past the mask's bounds, where it would
+            // be drawn unmasked.
+            child: ClipRect(
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => const LinearGradient(
+                  colors: [Color(0x00000000), Color(0xFF000000)],
+                  stops: [0.04, 0.38],
+                ).createShader(bounds),
+                child: Transform.rotate(
+                  angle: -0.16,
+                  child: MosaicGrid.builder(
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    layout: const MosaicLayout.masonry(),
+                    columns: const MosaicColumns.count(6),
+                    columnGap: 12,
+                    rowGap: 12,
+                    itemCount: 60,
+                    columnSpan: (i) => i == 9 || i == 22 ? 2 : 1,
+                    itemBuilder: (_, i) {
+                      final product = Product.sample(i);
+                      return Container(
+                        height: 64.0 + (i * 53) % 110,
+                        decoration: BoxDecoration(
+                          gradient: illustrationGradient(product.hue),
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x26281E5A),
+                              blurRadius: 12,
+                              offset: Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          product.icon,
+                          size: 26,
+                          color: Colors.white.withValues(alpha: 0.9),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Positioned too, so the stack fills the banner instead of
+          // shrinking to the text.
+          Positioned(
+            left: 76,
+            top: 0,
+            bottom: 0,
+            width: 560,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text.rich(
+                  TextSpan(
+                    text: 'mosaic',
+                    children: [
+                      TextSpan(
+                        text: '_grid',
+                        style: TextStyle(color: indigo),
+                      ),
+                    ],
+                  ),
+                  style: TextStyle(
+                    fontSize: 80,
+                    fontWeight: FontWeight.w900,
+                    color: ink,
+                    letterSpacing: -2,
+                    height: 1,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Lazy Flutter grids whose tiles size themselves.',
+                  style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF4A4566),
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final label in const [
+                      'Rows',
+                      'Masonry',
+                      'Spanning tiles',
+                      'Paging',
+                      'Jump to item',
+                    ])
+                      chip(label),
+                  ],
+                ),
+              ],
             ),
           ),
         ],

@@ -1,4 +1,10 @@
-# mosaic_grid
+<h1 align="center">
+  <img
+    src="screenshots/banner.png"
+    alt="mosaic_grid: lazy Flutter grids whose tiles size themselves"
+    width="880"
+  />
+</h1>
 
 [![pub package](https://img.shields.io/pub/v/mosaic_grid.svg)](https://pub.dev/packages/mosaic_grid)
 [![pub points](https://img.shields.io/pub/points/mosaic_grid?label=pub%20points&color=brightgreen)](https://pub.dev/packages/mosaic_grid/score)
@@ -48,8 +54,8 @@ There is nothing to tune and nothing to cut off.
 
 <p align="center">
   <img
-    src="screenshots/gridview-vs-mosaicgrid.png"
-    alt="The same product cards in a GridView with a fixed aspect ratio, overflowing, and in a MosaicGrid, where each row fits its tallest card"
+    src="screenshots/textscale.gif"
+    alt="The same product cards in a GridView with a fixed aspect ratio and in a MosaicGrid while the system text size grows from 100% to 150%: the GridView cuts more off every card, the MosaicGrid rows grow with their tallest card"
     width="760"
   />
 </p>
@@ -74,7 +80,8 @@ There is nothing to tune and nothing to cut off.
   never jumps; a tile above the viewport that changes size does not move what
   you are looking at.
 - **Fast** — tiles are built on demand, and tiles already on screen are not
-  laid out again while you scroll. No `IntrinsicHeight`.
+  laid out again while you scroll. No `IntrinsicHeight`. Frame build times
+  are [close to `GridView`'s](#performance): 0.1–0.3 ms more on average.
 - **Everywhere** — vertical and horizontal, right-to-left, `CustomScrollView`
   via `SliverMosaicGrid`, all six platforms.
 
@@ -91,6 +98,7 @@ There is nothing to tune and nothing to cut off.
 - [API reference](#api-reference)
 - [Tips](#tips)
 - [How it works](#how-it-works)
+- [Performance](#performance)
 - [Example app](#example-app)
 - [FAQ](#faq)
 - [Contributing](#contributing)
@@ -477,6 +485,27 @@ Each tile is wrapped in a small render object that measures its child's
 natural height and, in stretched rows, lays it out a second time at the row's
 height. The row height travels inside the layout constraints, so a tile whose
 row did not change is skipped entirely while you scroll.
+
+## Performance
+
+[A benchmark in the example](example/integration_test/scroll_benchmark_test.dart)
+flings through 10,000 of the example's cards, in profile mode, in a
+fixed-ratio `GridView` and in `MosaicGrid` rows and masonry. On a Linux
+desktop (Ryzen 7 5800H, GeForce RTX 3050 Mobile, Impeller on OpenGL ES,
+Flutter 3.47.7, median of three runs, ~1,100 frames each):
+
+| Grid | Frame build avg | p90 | p99 | Raster p90 |
+| --- | --- | --- | --- | --- |
+| `GridView`, `childAspectRatio` | 0.90 ms | 2.52 ms | 3.90 ms | 11.3 ms |
+| `MosaicGrid`, rows | 1.00 ms | 2.97 ms | 3.94 ms | 13.3 ms |
+| `MosaicGrid`, masonry (the board's note cards) | 1.16 ms | 2.28 ms | 3.59 ms | 10.7 ms |
+
+Building a frame — where the grid measures and places tiles — costs about
+what it costs `GridView`: 0.1–0.3 ms more on average, the same or less at the
+99th percentile, and no frame over budget. Raster time follows what is drawn:
+the `GridView` cuts every card off at its ratio, while the rows grid draws
+each card whole. Numbers from a phone are welcome; how to run it is at the top of
+the file.
 
 ## Example app
 
