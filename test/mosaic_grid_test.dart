@@ -38,6 +38,19 @@ bool isBuilt(int index) =>
 
 double varied(int index) => 40.0 + (index * 37) % 90;
 
+/// A scroll view whose cache extent is 250 px on every SDK, for tests that
+/// count which tiles are built. Flutter 3.52 made the default a fraction of
+/// the viewport (0.8, so 480 px in a 600 px view).
+Widget pinnedCache(Widget sliver, {ScrollController? controller}) {
+  return CustomScrollView(
+    controller: controller,
+    // scrollCacheExtent needs Flutter 3.41; the package supports 3.32.
+    // ignore: deprecated_member_use
+    cacheExtent: 250,
+    slivers: [sliver],
+  );
+}
+
 Matcher rectCloseTo(Rect expected) => isA<Rect>()
     .having((r) => r.left, 'left', closeTo(expected.left, 1e-6))
     .having((r) => r.top, 'top', closeTo(expected.top, 1e-6))
@@ -54,13 +67,14 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         harness(
-          MosaicGrid.builder(
-            padding: EdgeInsets.zero,
-            scrollController: controller,
-            columns: const MosaicColumns.count(3),
-            addAutomaticKeepAlives: false,
-            itemCount: 300,
-            itemBuilder: (_, i) => _Counted(i, 100, inits),
+          pinnedCache(
+            controller: controller,
+            SliverMosaicGrid.builder(
+              columns: const MosaicColumns.count(3),
+              addAutomaticKeepAlives: false,
+              itemCount: 300,
+              itemBuilder: (_, i) => _Counted(i, 100, inits),
+            ),
           ),
         ),
       );
@@ -84,18 +98,16 @@ void main() {
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         harness(
-          CustomScrollView(
+          pinnedCache(
             controller: controller,
-            slivers: [
-              SliverMosaicGrid.builder(
-                columns: const MosaicColumns.count(1),
-                // Wider than the 250 px cache extent, so no row reaches back
-                // over the top of the view.
-                rowGap: 300,
-                itemCount: 100,
-                itemBuilder: (_, i) => box(i, 100),
-              ),
-            ],
+            SliverMosaicGrid.builder(
+              columns: const MosaicColumns.count(1),
+              // Wider than the 250 px cache extent, so no row reaches back
+              // over the top of the view.
+              rowGap: 300,
+              itemCount: 100,
+              itemBuilder: (_, i) => box(i, 100),
+            ),
           ),
         ),
       );
@@ -115,16 +127,18 @@ void main() {
       addTearDown(controller.dispose);
       Future<void> pumpGrid(double extentOf2) => tester.pumpWidget(
         harness(
-          MosaicGrid.builder(
-            padding: EdgeInsets.zero,
-            scrollController: controller,
-            columns: const MosaicColumns.count(3),
-            addAutomaticKeepAlives: false,
-            itemCount: 60,
-            // Item 2 is two columns wide and does not fit after items 0 and
-            // 1, so the first row closes with a column to spare.
-            columnSpan: (i) => i == 2 ? 2 : 1,
-            itemBuilder: (_, i) => _Counted(i, i == 2 ? extentOf2 : 100, inits),
+          pinnedCache(
+            controller: controller,
+            SliverMosaicGrid.builder(
+              columns: const MosaicColumns.count(3),
+              addAutomaticKeepAlives: false,
+              itemCount: 60,
+              // Item 2 is two columns wide and does not fit after items 0
+              // and 1, so the first row closes with a column to spare.
+              columnSpan: (i) => i == 2 ? 2 : 1,
+              itemBuilder: (_, i) =>
+                  _Counted(i, i == 2 ? extentOf2 : 100, inits),
+            ),
           ),
         ),
       );
