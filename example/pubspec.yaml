@@ -16,6 +16,11 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # The scroll benchmark in integration_test/ and its driver in test_driver/.
+  integration_test:
+    sdk: flutter
+  flutter_driver:
+    sdk: flutter
   flutter_lints: ^6.0.0
 
 flutter:
