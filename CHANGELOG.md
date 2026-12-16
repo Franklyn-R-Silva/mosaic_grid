@@ -2,6 +2,39 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
+## 0.1.7
+
+The library behaves exactly as in 0.1.6. This release adds a scroll
+benchmark, readies the test suite for Flutter 3.52 and renews the README.
+
+### Example
+
+- A scroll benchmark, `example/integration_test/scroll_benchmark_test.dart`,
+  compares frame build and raster times of a fixed-ratio `GridView` with
+  `MosaicGrid` in rows and in masonry, 10,000 cards each, in profile mode on
+  a device or a desktop. How to run it is at the top of the file. (#5)
+- The media capture script renders the README banner and the text-size GIF.
+
+### Docs
+
+- The README opens with a banner, shows `GridView` and `MosaicGrid` side by
+  side while the system text size grows from 100% to 150%, and has a
+  Performance section with the benchmark's numbers: frame build times within
+  0.1 ms of `GridView`.
+- The window-resize GIF no longer shows the catalog jumping back to the top
+  as the window crosses 720 px, an example bug fixed in 0.1.6.
+
+### Tests
+
+- The tests that count which tiles are built pin the cache extent at 250 px.
+  Flutter 3.52 makes the default a fraction of the viewport, which failed
+  one of them on beta and left two others passing without testing what they
+  describe.
+
+### CI
+
+- The test job fails when line coverage of `lib/` drops below 85%. (#33)
+
 ## 0.1.6
 
 ### Fixes
