@@ -78,7 +78,21 @@ jobs:
       # Only test/; the media script in example/tool/ renders frames to disk
       # for the README and is run by hand.
       - name: Run tests
-        run: flutter test
+        run: flutter test --coverage
+
+      # Line coverage of lib/ must not fall below the floor. Raise the floor as
+      # tests are added; lowering it to get a PR through defeats the check.
+      - name: Check coverage
+        run: |
+          awk -F: -v floor=85 '
+            /^LF:/ { total += $2 }
+            /^LH:/ { hit += $2 }
+            END {
+              if (!total) { print "No lines in coverage/lcov.info"; exit 1 }
+              pct = 100 * hit / total
+              printf "Line coverage: %.1f%% of %d lines (floor %d%%)\n", pct, total, floor
+              exit (pct < floor)
+            }' coverage/lcov.info
 
   min-flutter:
     name: min Flutter (3.32.0)
