@@ -81,7 +81,7 @@ There is nothing to tune and nothing to cut off.
   you are looking at.
 - **Fast** — tiles are built on demand, and tiles already on screen are not
   laid out again while you scroll. No `IntrinsicHeight`. Frame build times
-  are [within 0.1 ms of `GridView`](#performance).
+  are [close to `GridView`'s](#performance): 0.1–0.3 ms more on average.
 - **Everywhere** — vertical and horizontal, right-to-left, `CustomScrollView`
   via `SliverMosaicGrid`, all six platforms.
 
@@ -491,20 +491,20 @@ row did not change is skipped entirely while you scroll.
 [A benchmark in the example](example/integration_test/scroll_benchmark_test.dart)
 flings through 10,000 of the example's cards, in profile mode, in a
 fixed-ratio `GridView` and in `MosaicGrid` rows and masonry. On a Linux
-desktop (Ryzen 7 5800H, Flutter 3.47.7, median of three runs, ~1,100 frames
-each):
+desktop (Ryzen 7 5800H, GeForce RTX 3050 Mobile, Impeller on OpenGL ES,
+Flutter 3.47.7, median of three runs, ~1,100 frames each):
 
 | Grid | Frame build avg | p90 | p99 | Raster p90 |
 | --- | --- | --- | --- | --- |
 | `GridView`, `childAspectRatio` | 0.90 ms | 2.52 ms | 3.90 ms | 11.3 ms |
 | `MosaicGrid`, rows | 1.00 ms | 2.97 ms | 3.94 ms | 13.3 ms |
-| `MosaicGrid`, masonry | 1.16 ms | 2.28 ms | 3.59 ms | 10.7 ms |
+| `MosaicGrid`, masonry (the board's note cards) | 1.16 ms | 2.28 ms | 3.59 ms | 10.7 ms |
 
 Building a frame — where the grid measures and places tiles — costs about
-what it costs `GridView`: 0.1 ms more on average, the same at the 99th
-percentile, and no frame over budget. Raster time follows what is drawn: the
-`GridView` cuts every card off at its ratio, while the rows grid draws each
-card whole. Numbers from a phone are welcome; how to run it is at the top of
+what it costs `GridView`: 0.1–0.3 ms more on average, the same or less at the
+99th percentile, and no frame over budget. Raster time follows what is drawn:
+the `GridView` cuts every card off at its ratio, while the rows grid draws
+each card whole. Numbers from a phone are welcome; how to run it is at the top of
 the file.
 
 ## Example app

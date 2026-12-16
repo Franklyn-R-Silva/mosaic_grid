@@ -19,8 +19,9 @@ benchmark, readies the test suite for Flutter 3.52 and renews the README.
 
 - The README opens with a banner, shows `GridView` and `MosaicGrid` side by
   side while the system text size grows from 100% to 150%, and has a
-  Performance section with the benchmark's numbers: frame build times within
-  0.1 ms of `GridView`.
+  Performance section with the benchmark's numbers: frame build times
+  0.1–0.3 ms above `GridView`'s on average, the same or less at the 99th
+  percentile.
 - The window-resize GIF no longer shows the catalog jumping back to the top
   as the window crosses 720 px, an example bug fixed in 0.1.6.
 
