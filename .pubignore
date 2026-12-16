@@ -17,7 +17,7 @@ pubspec.lock
 # OS
 .DS_Store
 
-# Media — the README references it via absolute raw GitHub URLs. Only the
+# Media — pub.dev loads the README's images from the repository. Only the
 # files listed under `screenshots:` in pubspec.yaml ship with the package.
 screenshots/*
 !screenshots/hero.png

@@ -137,10 +137,12 @@ def main() -> None:
     build_still("still_catalog_desktop", 1600, "catalog-desktop")
     build_still("still_board_desktop", 1600, "board-desktop")
     build_still("still_playground_desktop", 1600, "playground-desktop")
+    build_still("still_banner", 1760, "banner")
     build_gif("catalog", 340)
     build_gif("board", 340)
     build_gif("adaptive", 820)
     build_gif("playground", 820)
+    build_gif("textscale", 760)
 
 
 if __name__ == "__main__":
