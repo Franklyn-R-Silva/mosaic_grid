@@ -133,6 +133,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       return;
     }
     _itemCount = value;
+    _aheadLast = -1;
     markNeedsLayout();
   }
 
@@ -144,6 +145,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       return;
     }
     _columnSpan = value;
+    _aheadLast = -1;
     markNeedsLayout();
   }
 
@@ -190,6 +192,12 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       _layoutClock.elapsed > _measureBudget;
 
   int? _locateIndex;
+
+  // The narrowest span among the items from [_aheadFrom] on, and the last item
+  // that has it, so the scan holds until measuring passes that item.
+  int _aheadSpan = 1;
+  int _aheadFrom = 0;
+  int _aheadLast = -1;
 
   // Live children parked in the keep-alive bucket while a layout measures
   // items far past them, so they come back with their state.
@@ -328,6 +336,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       // the item at the top of the viewport where it was.
       final previous = ledger;
       final anchor = previous == null ? null : _findAnchor(previous);
+      _aheadLast = -1; // spans clamp to the new column count
       ledger = _ledger = MosaicLedger.forLayout(
         _layout,
         columnCount: columnCount,
@@ -490,6 +499,12 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   }) {
     var overshoot = 0;
     var sliding = false;
+    if (ledger.measuredCount < _count) {
+      ledger.narrowestSpanAhead = _narrowestSpanAhead(ledger);
+      // A row closed early for the next item takes it after all if that item
+      // got narrower, even when the band needs nothing more.
+      ledger.prepare(_spanOf(ledger.measuredCount));
+    }
 
     // Needed in this frame whatever it costs: one placed item to estimate the
     // extent from, the anchor that keeps the view still, and everything when
@@ -542,6 +557,31 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     if (ledger.measuredCount >= _count) {
       ledger.close();
     }
+  }
+
+  // The narrowest span among the items not measured yet. Only masonry with
+  // spans asks: it scans the spans from the next item to the end of the list,
+  // stopping at the first item one column wide.
+  int _narrowestSpanAhead(MosaicLedger ledger) {
+    if (_columnSpan == null || ledger is! MasonryLedger) {
+      return 1;
+    }
+    final from = ledger.measuredCount;
+    if (from < _aheadFrom || from > _aheadLast) {
+      _aheadFrom = from;
+      _aheadSpan = ledger.columnCount;
+      for (var i = from; i < _count; i++) {
+        final span = ledger.clampSpan(_spanOf(i));
+        if (span <= _aheadSpan) {
+          _aheadSpan = span;
+          _aheadLast = i;
+          if (span == 1) {
+            break;
+          }
+        }
+      }
+    }
+    return _aheadSpan;
   }
 
   // Where a measured item starts: its slot if committed, else the open row.

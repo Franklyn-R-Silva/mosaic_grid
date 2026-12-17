@@ -66,6 +66,13 @@ abstract class MosaicLedger {
   /// starts at or after this offset.
   double get coveredUntil;
 
+  /// The narrowest span any item not measured yet has, if known; 1 otherwise.
+  ///
+  /// In masonry, a column that only narrower items could start in — every
+  /// tile two of three columns wide leaves one empty for good — does not hold
+  /// [coveredUntil] back.
+  int narrowestSpanAhead = 1;
+
   /// The main-axis extent of the committed items, without a trailing gap.
   double get contentExtent;
 
@@ -363,7 +370,7 @@ class MasonryLedger extends MosaicLedger {
   double get contentExtent => _contentExtent;
 
   @override
-  double get coveredUntil => _frontier.reduce(math.min);
+  double get coveredUntil => _bestSlot(clampSpan(narrowestSpanAhead)).$2;
 
   @override
   double slotOffset(int index) => _offset[index];
@@ -385,14 +392,14 @@ class MasonryLedger extends MosaicLedger {
   @override
   void prepare(int span) {}
 
-  @override
-  void add(int span, double naturalExtent) {
-    final clamped = clampSpan(span);
+  // The first column and the offset where an item of [span] columns would
+  // go: the run of columns that is free the earliest.
+  (int, double) _bestSlot(int span) {
     var bestColumn = 0;
     var bestTop = double.infinity;
-    for (var c = 0; c + clamped <= columnCount; c++) {
+    for (var c = 0; c + span <= columnCount; c++) {
       var top = _frontier[c];
-      for (var k = c + 1; k < c + clamped; k++) {
+      for (var k = c + 1; k < c + span; k++) {
         top = math.max(top, _frontier[k]);
       }
       if (top < bestTop) {
@@ -400,6 +407,13 @@ class MasonryLedger extends MosaicLedger {
         bestColumn = c;
       }
     }
+    return (bestColumn, bestTop);
+  }
+
+  @override
+  void add(int span, double naturalExtent) {
+    final clamped = clampSpan(span);
+    final (bestColumn, bestTop) = _bestSlot(clamped);
     final index = _natural.length;
     _offset.add(bestTop);
     _natural.add(naturalExtent);

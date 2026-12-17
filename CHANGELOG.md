@@ -32,6 +32,15 @@ Found by the bug hunt of #40.
   exceed the viewport's layout cycle limit (a `FlutterError` in debug).
 - A `shrinkWrap` grid in an unbounded parent has its full height in the
   first frame instead of an estimate.
+- In masonry, spanning tiles that leave a column empty for good — every
+  tile two of three columns wide — no longer make the grid measure the
+  whole list, a slice per frame.
+- In rows, a row closed early for a wide tile takes that tile when it comes
+  back narrower even if the row is taller than the cache. The 0.1.6 fix
+  missed this case.
+- `MosaicColumns.minExtent(...).resolve` and `maxExtent(...).resolve`
+  return a count for an unbounded extent (the cap of `minExtent`, or 1)
+  instead of throwing.
 
 ### Docs
 

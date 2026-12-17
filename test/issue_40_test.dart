@@ -454,6 +454,9 @@ void main() {
       for (var i = 0; i < 6; i++) {
         expect(inits[i], 1, reason: 'item $i was built again');
       }
+      // No item one column wide can fill the third column, so the view is
+      // covered: the grid does not go on measuring all 100,000 items.
+      expect(tester.binding.hasScheduledFrame, isFalse);
     });
 
     testWidgets('B15: a wide tile made narrower rejoins a row taller than the '
@@ -482,6 +485,14 @@ void main() {
           maxCount: 4,
         ).resolve(double.infinity, 12),
         4,
+      );
+      expect(
+        const MosaicColumns.minExtent(180).resolve(double.infinity, 12),
+        1,
+      );
+      expect(
+        const MosaicColumns.maxExtent(180).resolve(double.infinity, 12),
+        1,
       );
     });
   });
