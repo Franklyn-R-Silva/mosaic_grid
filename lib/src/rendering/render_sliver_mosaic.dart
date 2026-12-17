@@ -192,6 +192,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       _layoutClock.elapsed > _measureBudget;
 
   int? _locateIndex;
+  Completer<MosaicItemLocation?>? _locateCompleter;
 
   // The narrowest span among the items from [_aheadFrom] on, and the last item
   // that has it, so the scan holds until measuring passes that item.
@@ -202,7 +203,6 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   // Live children parked in the keep-alive bucket while a layout measures
   // items far past them, so they come back with their state.
   final List<RenderBox> _parked = <RenderBox>[];
-  Completer<MosaicItemLocation?>? _locateCompleter;
 
   @override
   void setupParentData(RenderObject child) {
