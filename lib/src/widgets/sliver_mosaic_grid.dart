@@ -256,7 +256,21 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
   }
 
   Widget _buildCell(BuildContext context, int index) {
-    var child = widget.itemBuilder(context, index);
+    Widget child;
+    try {
+      child = widget.itemBuilder(context, index);
+    } catch (exception, stack) {
+      // Report it here, as the delegate would: its own ErrorWidget would not
+      // be a MosaicCell, and that breaks the layout of the whole grid.
+      final details = FlutterErrorDetails(
+        exception: exception,
+        stack: stack,
+        library: 'mosaic_grid',
+        context: ErrorDescription('building item $index'),
+      );
+      FlutterError.reportError(details);
+      child = ErrorWidget.builder(details);
+    }
     final key = child.key;
     if (widget.addRepaintBoundaries) {
       child = RepaintBoundary(child: child);

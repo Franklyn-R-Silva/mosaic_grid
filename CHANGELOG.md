@@ -41,6 +41,12 @@ Found by the bug hunt of #40.
 - `MosaicColumns.minExtent(...).resolve` and `maxExtent(...).resolve`
   return a count for an unbounded extent (the cap of `minExtent`, or 1)
   instead of throwing.
+- An exception in `itemBuilder` shows one error tile and reports that
+  exception, instead of also breaking the layout of the whole grid.
+- Raising `endReachedThreshold` while the view already sits within the new
+  threshold fires `onEndReached`.
+- The header and footer of `MosaicGrid` keep their state when `padding`
+  switches between `null` and a value.
 
 ### Docs
 
