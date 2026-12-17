@@ -2,7 +2,7 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
-## Unreleased
+## 0.1.8
 
 ### Fixes
 
