@@ -173,8 +173,16 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
     Duration? duration,
     Curve curve = Curves.easeInOut,
   }) async {
-    RangeError.checkValueInInterval(index, 0, widget.itemCount - 1, 'index');
     final generation = ++_revealGeneration;
+    if (index >= widget.itemCount && index >= 0) {
+      // The item may come with a rebuild still to come, as in "add an item
+      // and scroll to it": check once that rebuild has run.
+      await SchedulerBinding.instance.endOfFrame;
+      if (!mounted || generation != _revealGeneration) {
+        return;
+      }
+    }
+    RangeError.checkValueInInterval(index, 0, widget.itemCount - 1, 'index');
     // The first move may land on an estimate — the grid only knows exact
     // positions for what it has measured — so check again once the viewport
     // has laid out there, and correct.
@@ -192,18 +200,25 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
         return;
       }
       final position = scrollable.position;
-      if (attempt > 0 && position.userScrollDirection != ScrollDirection.idle) {
-        // The user is dragging or flinging: the scroll view is theirs now.
+      if (position.userScrollDirection != ScrollDirection.idle) {
+        // The user is dragging or flinging, maybe since before the target was
+        // measured: the scroll view is theirs now.
         return;
       }
-      final target =
-          (location.scrollOffset -
-                  alignment * (position.viewportDimension - location.extent))
-              .clamp(position.minScrollExtent, position.maxScrollExtent);
+      // The viewport accounts for pinned slivers before the grid and for a
+      // grid that grows towards the start (placed before the center sliver).
+      final target = RenderAbstractViewport.of(renderSliver)
+          .getOffsetToReveal(
+            renderSliver,
+            alignment,
+            rect: _slotRect(renderSliver, location),
+          )
+          .offset
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
       if ((target - position.pixels).abs() < 0.5) {
         return;
       }
-      if (duration != null && attempt == 0) {
+      if (duration != null && duration > Duration.zero && attempt == 0) {
         await position.animateTo(target, duration: duration, curve: curve);
         if (!mounted || generation != _revealGeneration) {
           return;
@@ -218,6 +233,26 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
       }
       await SchedulerBinding.instance.endOfFrame;
     }
+  }
+
+  // The item's slot as the rect getOffsetToReveal reads for a sliver: along
+  // the sliver's own direction, which its growth direction may flip.
+  static Rect _slotRect(RenderSliver sliver, MosaicItemLocation location) {
+    final constraints = sliver.constraints;
+    final flipped = axisDirectionIsReversed(
+      applyGrowthDirectionToAxisDirection(
+        constraints.axisDirection,
+        constraints.growthDirection,
+      ),
+    );
+    final lead = flipped
+        ? sliver.geometry!.scrollExtent - location.offset - location.extent
+        : location.offset;
+    final cross = constraints.crossAxisExtent;
+    return switch (constraints.axis) {
+      Axis.vertical => Rect.fromLTWH(0, lead, cross, location.extent),
+      Axis.horizontal => Rect.fromLTWH(lead, 0, location.extent, cross),
+    };
   }
 
   Widget _buildCell(BuildContext context, int index) {
@@ -298,9 +333,14 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
 /// another one with the same controller — a new key, an [AnimatedSwitcher] —
 /// both use it for a moment, and it drives the newer one.
 ///
-/// A scroll of the user's own, during an [animateToIndex] or between the
-/// corrections that follow a jump, stops the controller from moving the grid
-/// any further.
+/// A scroll of the user's own, while the grid measures its way to the target,
+/// during an [animateToIndex] or between the corrections that follow a jump,
+/// stops the controller from moving the grid any further.
+///
+/// The controller scrolls the grid's own scroll view, the nearest one above
+/// it. A shrink-wrapped grid inside another scroll view cannot scroll by
+/// itself, so there the controller does not move anything; scroll the outer
+/// view instead.
 class MosaicController {
   /// Creates a controller to give to a `SliverMosaicGrid` or `MosaicGrid`.
   MosaicController();

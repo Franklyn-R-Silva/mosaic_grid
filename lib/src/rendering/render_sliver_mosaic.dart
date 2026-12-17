@@ -33,7 +33,6 @@ class MosaicItemLocation {
     required this.index,
     required this.offset,
     required this.extent,
-    required this.precedingScrollExtent,
   });
 
   /// The index of the item.
@@ -45,16 +44,9 @@ class MosaicItemLocation {
   /// The main-axis extent of the item's slot.
   final double extent;
 
-  /// The scroll extent of everything before the grid in its scroll view.
-  final double precedingScrollExtent;
-
-  /// Where the item's slot starts, measured from the start of the scroll view.
-  double get scrollOffset => precedingScrollExtent + offset;
-
   @override
   String toString() =>
-      'MosaicItemLocation(#$index, offset: $offset, '
-      'extent: $extent, preceding: $precedingScrollExtent)';
+      'MosaicItemLocation(#$index, offset: $offset, extent: $extent)';
 }
 
 /// A sliver that lays its box children out as a mosaic grid: aligned rows or
@@ -207,7 +199,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   /// Measures the grid up to item [index] and reports where that item sits.
   ///
   /// Completes after the next layout, with null if the item does not exist or
-  /// the grid is detached before it gets there. Items far past what the grid
+  /// the grid is disposed before it gets there. Items far past what the grid
   /// has already placed are measured over several frames, a bounded number
   /// per frame. A newer call replaces a pending one, which completes with
   /// null.
@@ -231,10 +223,12 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     completer?.complete(location);
   }
 
+  // Not on detach: a header or footer that comes and goes moves the grid to
+  // another parent, and a pending locate must survive that.
   @override
-  void detach() {
+  void dispose() {
     _finishLocate(null);
-    super.detach();
+    super.dispose();
   }
 
   bool get _stretches =>
@@ -729,7 +723,6 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
           index: target,
           offset: ledger.slotOffset(target),
           extent: ledger.slotExtent(target),
-          precedingScrollExtent: constraints.precedingScrollExtent,
         ),
       );
       return;

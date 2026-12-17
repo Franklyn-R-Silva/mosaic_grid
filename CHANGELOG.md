@@ -2,6 +2,26 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
+## Unreleased
+
+### Fixes
+
+Found by the bug hunt of #40.
+
+- `jumpToIndex` and `animateToIndex` keep the item clear of pinned slivers
+  before the grid, such as a pinned `SliverAppBar`, instead of placing it
+  under them.
+- They reach the item of a grid placed before the `center` sliver of a
+  `CustomScrollView` instead of scrolling the other way.
+- A header, footer or padding that comes or goes while a jump is pending no
+  longer cancels the jump.
+- A drag while the grid is still measuring its way to a far item stops the
+  jump, as a drag during the animation already did.
+- `jumpToIndex(n)` right after a `setState` that grows the list to `n + 1`
+  items reaches the new item instead of failing with a `RangeError`.
+- `animateToIndex(duration: Duration.zero)` jumps instead of failing an
+  assert in debug builds.
+
 ## 0.1.7
 
 The library behaves exactly as in 0.1.6. This release adds a scroll
