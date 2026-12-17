@@ -369,7 +369,7 @@ child is kept in memory).
 | `endReachedThreshold` | `double` | `400` | Distance from the end that triggers `onEndReached`. |
 | `endReachedKey` | `Object?` | `null` | What the items were loaded for; a new value re-arms `onEndReached`. See [Replacing the list](#replacing-the-list). |
 | `controller` | `MosaicController?` | `null` | Jump or animate to an item. |
-| `findItemIndexCallback` | `ChildIndexGetter?` | `null` | Keeps tile state when items are reordered (by key). |
+| `findItemIndexCallback` | `ChildIndexGetter?` | `null` (builder only) | Keeps tile state when items are reordered (by key). The default constructor matches the children's keys itself. |
 | `scrollController` | `ScrollController?` | `null` | The scroll position. |
 | `scrollDirection` | `Axis` | `vertical` | Scroll axis. |
 | `reverse` | `bool` | `false` | Scroll from the end. |
@@ -389,7 +389,7 @@ child is kept in memory).
 
 The sliver version, with the grid parameters of `MosaicGrid`:
 `itemCount`/`itemBuilder` (or `children`), `columns`, `layout`, `columnGap`,
-`rowGap`, `columnSpan`, `controller`, `findItemIndexCallback`,
+`rowGap`, `columnSpan`, `controller`, `findItemIndexCallback` (builder only),
 `addAutomaticKeepAlives`, `addRepaintBoundaries`, `addSemanticIndexes`.
 
 ### `MosaicLayout`
@@ -451,8 +451,9 @@ Column(
 `Expanded` and `Spacer` inside a `Row` (across the tile) are fine.
 
 **Give tiles keys when the list can be reordered or filtered**, and pass
-`findItemIndexCallback`, so tiles keep their state instead of being rebuilt
-at a new index.
+`findItemIndexCallback` to the `.builder` constructor, so tiles keep their
+state instead of being rebuilt at a new index. The `children:` constructors
+match the keys themselves.
 
 **Tiles can change size.** A tile that grows or shrinks (an expanding
 section, an image that loads) re-flows the grid from that tile on. If it is

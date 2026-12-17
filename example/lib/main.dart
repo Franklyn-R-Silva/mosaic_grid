@@ -69,6 +69,19 @@ class _GalleryShellState extends State<GalleryShell> {
   // The pages move between two layouts at 720 px; the key keeps their state.
   final _pagesKey = GlobalKey();
 
+  // One per page. The pages are all mounted at once, and on phones their
+  // grids would otherwise all attach to the route's PrimaryScrollController,
+  // which breaks Page Up / Page Down and the iOS status bar tap.
+  final _scrollControllers = List.generate(3, (_) => ScrollController());
+
+  @override
+  void dispose() {
+    for (final controller in _scrollControllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
   static const _destinations = [
     (Icons.storefront_outlined, Icons.storefront_rounded, 'Catalog'),
     (Icons.dashboard_outlined, Icons.dashboard_rounded, 'Board'),
@@ -80,7 +93,17 @@ class _GalleryShellState extends State<GalleryShell> {
     final pages = IndexedStack(
       key: _pagesKey,
       index: _index,
-      children: const [CatalogPage(), BoardPage(), PlaygroundPage()],
+      children: [
+        for (final (i, page) in const [
+          CatalogPage(),
+          BoardPage(),
+          PlaygroundPage(),
+        ].indexed)
+          PrimaryScrollController(
+            controller: _scrollControllers[i],
+            child: page,
+          ),
+      ],
     );
     void select(int index) => setState(() => _index = index);
 

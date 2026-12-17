@@ -26,6 +26,10 @@ class _PlaygroundPageState extends State<PlaygroundPage> {
 
   static const _itemCount = 120;
 
+  // Keeps the grid, and how far it was scrolled, when the window crosses
+  // 840 px and the controls move from beside it to above it.
+  final _gridKey = GlobalKey();
+
   MosaicLayout get _layout => switch (_arrangement) {
     _Arrangement.rows => MosaicLayout.rows(fit: _fit),
     _Arrangement.masonry => const MosaicLayout.masonry(),
@@ -63,21 +67,24 @@ class _PlaygroundPageState extends State<PlaygroundPage> {
 
   @override
   Widget build(BuildContext context) {
-    final grid = MosaicGrid.builder(
-      key: ValueKey(_axis),
-      padding: const EdgeInsets.all(16),
-      scrollDirection: _axis,
-      layout: _layout,
-      columns: _mosaicColumns,
-      columnGap: _gap,
-      rowGap: _gap,
-      columnSpan: _spans ? (i) => i % 7 == 0 ? 2 : 1 : null,
-      itemCount: _itemCount,
-      itemBuilder: (context, i) => _DemoTile(
-        index: i,
-        extent: _extentOf(i),
-        axis: _axis,
-        wide: _spans && i % 7 == 0,
+    final grid = KeyedSubtree(
+      key: _gridKey,
+      child: MosaicGrid.builder(
+        key: ValueKey(_axis),
+        padding: const EdgeInsets.all(16),
+        scrollDirection: _axis,
+        layout: _layout,
+        columns: _mosaicColumns,
+        columnGap: _gap,
+        rowGap: _gap,
+        columnSpan: _spans ? (i) => i % 7 == 0 ? 2 : 1 : null,
+        itemCount: _itemCount,
+        itemBuilder: (context, i) => _DemoTile(
+          index: i,
+          extent: _extentOf(i),
+          axis: _axis,
+          wide: _spans && i % 7 == 0,
+        ),
       ),
     );
     return Scaffold(
@@ -91,6 +98,8 @@ class _PlaygroundPageState extends State<PlaygroundPage> {
                 SizedBox(
                   width: 380,
                   child: ListView(
+                    // The grid is the page's primary scroll view.
+                    primary: false,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [..._controls(), _CodePreview(_code)],
                   ),

@@ -48,8 +48,18 @@ Found by the bug hunt of #40.
 - The header and footer of `MosaicGrid` keep their state when `padding`
   switches between `null` and a value.
 
+### Example
+
+- The gallery gives each page its own `PrimaryScrollController`. On phones
+  the three pages' scroll views all attached to the route's one, so Page Up
+  and Page Down threw "more than one ScrollPosition is attached".
+- The playground keeps the grid and its scroll position when the window
+  crosses 840 px.
+
 ### Docs
 
+- The README marks `findItemIndexCallback` as a `.builder` parameter; the
+  `children:` constructors do not take it.
 - The README and the `MosaicController` dartdoc say that a pinned app bar is
   taken into account, that the controller scrolls only the grid's own
   scroll view (not an outer one around a `shrinkWrap` grid), and that in
