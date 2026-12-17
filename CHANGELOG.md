@@ -2,6 +2,70 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
+## Unreleased
+
+### Fixes
+
+Found by the bug hunt of #40.
+
+- `jumpToIndex` and `animateToIndex` keep the item clear of pinned slivers
+  before the grid, such as a pinned `SliverAppBar`, instead of placing it
+  under them.
+- They reach the item of a grid placed before the `center` sliver of a
+  `CustomScrollView` instead of scrolling the other way.
+- A header, footer or padding that comes or goes while a jump is pending no
+  longer cancels the jump.
+- A drag while the grid is still measuring its way to a far item stops the
+  jump, as a drag during the animation already did.
+- `jumpToIndex(n)` right after a `setState` that grows the list to `n + 1`
+  items reaches the new item instead of failing with a `RangeError`.
+- `animateToIndex(duration: Duration.zero)` jumps instead of failing an
+  assert in debug builds.
+- Tiles on screen keep their state while a far `jumpToIndex` or
+  `animateToIndex` measures its way to the target, instead of being built
+  again in every frame it spends measuring.
+- A quick scroll down after scrolling up keeps the tiles on screen with any
+  column count; with 12 columns the grid used to build them again.
+- A tile that changes size while the whole grid is above the view, still in
+  its cache, no longer moves the slivers after the grid.
+- Tiles that shrink a lot at once, after the grid gets much wider, no longer
+  exceed the viewport's layout cycle limit (a `FlutterError` in debug).
+- A `shrinkWrap` grid in an unbounded parent has its full height in the
+  first frame instead of an estimate.
+- In masonry, spanning tiles that leave a column empty for good — every
+  tile two of three columns wide — no longer make the grid measure the
+  whole list, a slice per frame.
+- In rows, a row closed early for a wide tile takes that tile when it comes
+  back narrower even if the row is taller than the cache. The 0.1.6 fix
+  missed this case.
+- `MosaicColumns.minExtent(...).resolve` and `maxExtent(...).resolve`
+  return a count for an unbounded extent (the cap of `minExtent`, or 1)
+  instead of throwing.
+- An exception in `itemBuilder` shows one error tile and reports that
+  exception, instead of also breaking the layout of the whole grid.
+- Raising `endReachedThreshold` while the view already sits within the new
+  threshold fires `onEndReached`.
+- The header and footer of `MosaicGrid` keep their state when `padding`
+  switches between `null` and a value.
+
+### Example
+
+- The gallery gives each page its own `PrimaryScrollController`. On phones
+  the three pages' scroll views all attached to the route's one, so Page Up
+  and Page Down threw "more than one ScrollPosition is attached".
+- The playground keeps the grid and its scroll position when the window
+  crosses 840 px.
+
+### Docs
+
+- The README marks `findItemIndexCallback` as a `.builder` parameter; the
+  `children:` constructors do not take it.
+- The README and the `MosaicController` dartdoc say that a pinned app bar is
+  taken into account, that the controller scrolls only the grid's own
+  scroll view (not an outer one around a `shrinkWrap` grid), and that in
+  masonry with several columns a tile above the view that changes size
+  holds only the tile at the top of the view still.
+
 ## 0.1.7
 
 The library behaves exactly as in 0.1.6. This release adds a scroll

@@ -33,6 +33,9 @@ sealed class MosaicColumns {
 
   /// Resolves the number of columns for a cross axis of [crossAxisExtent],
   /// with [gap] between neighbouring columns. Always at least 1.
+  ///
+  /// An unbounded [crossAxisExtent] resolves to the cap of
+  /// [MosaicColumns.minExtent] if it has one, and to 1 otherwise.
   int resolve(double crossAxisExtent, double gap);
 }
 
@@ -73,6 +76,9 @@ final class MosaicMinExtentColumns extends MosaicColumns {
 
   @override
   int resolve(double crossAxisExtent, double gap) {
+    if (!crossAxisExtent.isFinite) {
+      return maxCount ?? 1;
+    }
     // n tiles and n - 1 gaps must fit: n * minExtent + (n - 1) * gap <= extent.
     // The tolerance keeps an exact fit exact: 367.2 / 122.4 is 2.9999999999999996.
     final fit =
@@ -108,6 +114,9 @@ final class MosaicMaxExtentColumns extends MosaicColumns {
 
   @override
   int resolve(double crossAxisExtent, double gap) {
+    if (!crossAxisExtent.isFinite) {
+      return 1;
+    }
     // The smallest n with n * maxExtent + (n - 1) * gap >= extent.
     // The tolerance keeps an exact fit exact: 419.2 / 209.6 is 2.0000000000000004.
     final count =

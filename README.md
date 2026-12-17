@@ -78,7 +78,8 @@ There is nothing to tune and nothing to cut off.
   to fill the view.
 - **Stable scrolling** — positions are recorded exactly, so scrolling back up
   never jumps; a tile above the viewport that changes size does not move what
-  you are looking at.
+  you are looking at (in masonry with several columns, the tile at the top of
+  the view; [more](#tips)).
 - **Fast** — tiles are built on demand, and tiles already on screen are not
   laid out again while you scroll. No `IntrinsicHeight`. Frame build times
   are [close to `GridView`'s](#performance): 0.1–0.3 ms more on average.
@@ -312,7 +313,11 @@ await mosaic.animateToIndex(
 The grid measures every item up to the target before scrolling, so the item
 lands exactly where you asked even if it was never built. Far targets are
 measured a slice per frame, so the app stays responsive on the way. Near the
-ends of the grid, the scroll stops at the edge.
+ends of the grid, the scroll stops at the edge. A pinned app bar before the
+grid is taken into account: the item lands below it.
+
+The controller scrolls the grid's own scroll view. A `shrinkWrap` grid inside
+another scroll view cannot scroll by itself, so there it moves nothing.
 
 ## Inside a CustomScrollView
 
@@ -364,7 +369,7 @@ child is kept in memory).
 | `endReachedThreshold` | `double` | `400` | Distance from the end that triggers `onEndReached`. |
 | `endReachedKey` | `Object?` | `null` | What the items were loaded for; a new value re-arms `onEndReached`. See [Replacing the list](#replacing-the-list). |
 | `controller` | `MosaicController?` | `null` | Jump or animate to an item. |
-| `findItemIndexCallback` | `ChildIndexGetter?` | `null` | Keeps tile state when items are reordered (by key). |
+| `findItemIndexCallback` | `ChildIndexGetter?` | `null` (builder only) | Keeps tile state when items are reordered (by key). The default constructor matches the children's keys itself. |
 | `scrollController` | `ScrollController?` | `null` | The scroll position. |
 | `scrollDirection` | `Axis` | `vertical` | Scroll axis. |
 | `reverse` | `bool` | `false` | Scroll from the end. |
@@ -384,7 +389,7 @@ child is kept in memory).
 
 The sliver version, with the grid parameters of `MosaicGrid`:
 `itemCount`/`itemBuilder` (or `children`), `columns`, `layout`, `columnGap`,
-`rowGap`, `columnSpan`, `controller`, `findItemIndexCallback`,
+`rowGap`, `columnSpan`, `controller`, `findItemIndexCallback` (builder only),
 `addAutomaticKeepAlives`, `addRepaintBoundaries`, `addSemanticIndexes`.
 
 ### `MosaicLayout`
@@ -419,7 +424,8 @@ Both methods complete once the item is in place, and do nothing when no grid
 is attached. An index outside the grid — any index while it is empty —
 completes them with a `RangeError`. A controller drives one grid at a time; when a grid replaces
 another with the same controller (a new `key`, an `AnimatedSwitcher`), it
-drives the new one. A drag by the user stops an `animateToIndex` in progress.
+drives the new one. A drag by the user, while the grid measures its way to
+the target or during the animation, stops it.
 
 `MosaicSpanCallback` is the type of `columnSpan`: `int Function(int index)`.
 
@@ -445,13 +451,17 @@ Column(
 `Expanded` and `Spacer` inside a `Row` (across the tile) are fine.
 
 **Give tiles keys when the list can be reordered or filtered**, and pass
-`findItemIndexCallback`, so tiles keep their state instead of being rebuilt
-at a new index.
+`findItemIndexCallback` to the `.builder` constructor, so tiles keep their
+state instead of being rebuilt at a new index. The `children:` constructors
+match the keys themselves.
 
 **Tiles can change size.** A tile that grows or shrinks (an expanding
 section, an image that loads) re-flows the grid from that tile on. If it is
 above the viewport, the grid adjusts the scroll offset so what you are
-looking at does not move.
+looking at does not move. In masonry with more than one column, one scroll
+offset cannot hold every column still: the grid keeps the first tile at the
+top of the view in place, and tiles of another column, placed after the one
+that changed, may still move.
 
 **Long jumps fill in over a few frames.** Positions come from measuring items
 in order, so dragging the scrollbar to the end of a 100,000-item grid, or a

@@ -243,9 +243,12 @@ class _MosaicGridState extends State<MosaicGrid> {
 
   bool _endCheckScheduled = false;
 
-  // Keeps the grid's state and measurements when the tree above it changes
-  // shape: a header, footer or padding that comes and goes.
+  // Keep the state of the grid (and its measurements), the header and the
+  // footer when the tree above them changes shape: a header, footer or
+  // padding that comes and goes.
   final GlobalKey _gridKey = GlobalKey();
+  final GlobalKey _headerKey = GlobalKey();
+  final GlobalKey _footerKey = GlobalKey();
 
   @override
   void didUpdateWidget(MosaicGrid oldWidget) {
@@ -258,10 +261,12 @@ class _MosaicGridState extends State<MosaicGrid> {
     if (listChanged) {
       _endReachedAt = null;
     }
-    // A callback set while the view already sits at the end changes no scroll
-    // metric either.
+    // A callback set, or a threshold raised, while the view already sits near
+    // the end changes no scroll metric either.
     if (widget.onEndReached != null &&
-        (listChanged || oldWidget.onEndReached == null)) {
+        (listChanged ||
+            oldWidget.onEndReached == null ||
+            widget.endReachedThreshold != oldWidget.endReachedThreshold)) {
       _scheduleEndCheck();
     }
   }
@@ -338,9 +343,11 @@ class _MosaicGridState extends State<MosaicGrid> {
         ? grid
         : SliverMainAxisGroup(
             slivers: <Widget>[
-              if (header != null) SliverToBoxAdapter(child: header),
+              if (header != null)
+                SliverToBoxAdapter(key: _headerKey, child: header),
               grid,
-              if (footer != null) SliverToBoxAdapter(child: footer),
+              if (footer != null)
+                SliverToBoxAdapter(key: _footerKey, child: footer),
             ],
           );
 
