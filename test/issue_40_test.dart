@@ -270,6 +270,8 @@ void main() {
       for (var i = 0; i < 18; i++) {
         expect(inits[i], 1, reason: 'on-screen item $i was built again');
       }
+      // Kept only while measuring: off screen now, they are let go.
+      expect(find.byKey(const ValueKey<int>(0)), findsNothing);
     });
 
     testWidgets('B9: a quick scroll down after scrolling up keeps the tiles '
@@ -384,6 +386,11 @@ void main() {
 
       await pumpWidth(800); // every tile 50 px
       expect(tester.takeException(), isNull);
+      expect(rectOf(tester, 50).top, closeTo(0, 1e-6));
+
+      // The tiles above in the cache, measured again over the next frames,
+      // do not move the view either.
+      await tester.pumpAndSettle();
       expect(rectOf(tester, 50).top, closeTo(0, 1e-6));
     });
 

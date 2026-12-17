@@ -21,6 +21,25 @@ Found by the bug hunt of #40.
   items reaches the new item instead of failing with a `RangeError`.
 - `animateToIndex(duration: Duration.zero)` jumps instead of failing an
   assert in debug builds.
+- Tiles on screen keep their state while a far `jumpToIndex` or
+  `animateToIndex` measures its way to the target, instead of being built
+  again in every frame it spends measuring.
+- A quick scroll down after scrolling up keeps the tiles on screen with any
+  column count; with 12 columns the grid used to build them again.
+- A tile that changes size while the whole grid is above the view, still in
+  its cache, no longer moves the slivers after the grid.
+- Tiles that shrink a lot at once, after the grid gets much wider, no longer
+  exceed the viewport's layout cycle limit (a `FlutterError` in debug).
+- A `shrinkWrap` grid in an unbounded parent has its full height in the
+  first frame instead of an estimate.
+
+### Docs
+
+- The README and the `MosaicController` dartdoc say that a pinned app bar is
+  taken into account, that the controller scrolls only the grid's own
+  scroll view (not an outer one around a `shrinkWrap` grid), and that in
+  masonry with several columns a tile above the view that changes size
+  holds only the tile at the top of the view still.
 
 ## 0.1.7
 
