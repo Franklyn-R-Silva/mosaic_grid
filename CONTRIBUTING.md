@@ -109,6 +109,7 @@ lib/
 test/                             # See "Tests" below
 example/
   lib/                            # The gallery app, also the live demo
+  test/                           # Opens every page, with large text too
   tool/capture_media_test.dart    # Renders the README frames (run by hand)
 tool/
   build_media.py                  # Turns those frames into the README GIFs and PNGs
@@ -172,7 +173,7 @@ Every pull request runs these:
 | Check | What it runs |
 |---|---|
 | `check` | format, `flutter analyze --fatal-infos` (package and example), `flutter pub publish --dry-run` |
-| `test (stable)` | the suite on the current stable Flutter |
+| `test (stable)` | the suite, and the example's, on the current stable Flutter |
 | `test (beta)` | the suite on the next Flutter |
 | `min Flutter (3.32.0)` | analyze and the suite on the oldest Flutter `pubspec.yaml` claims |
 | `build iOS` | `flutter build ios --no-codesign` of the example on macOS, its iOS runner generated in the job |

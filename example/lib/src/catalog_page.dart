@@ -241,7 +241,10 @@ class ProductCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Row(
+            // Wrap, not Row: with large text the two do not fit on one line.
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   '\$${product.price.toStringAsFixed(2)}',
@@ -249,7 +252,6 @@ class ProductCard extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
-                const Spacer(),
                 _StockDot(stock: product.stock),
               ],
             ),

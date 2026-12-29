@@ -80,6 +80,10 @@ jobs:
       - name: Run tests
         run: flutter test --coverage
 
+      - name: Run the example's tests
+        working-directory: example
+        run: flutter test
+
       # Line coverage of lib/ must not fall below the floor. Raise the floor as
       # tests are added; lowering it to get a PR through defeats the check.
       - name: Check coverage
