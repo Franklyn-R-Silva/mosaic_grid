@@ -121,6 +121,14 @@ class SliverMosaicGrid extends StatefulWidget {
 
   /// Finds the current index of the tile whose widget has [Key] `key`, so the
   /// tile keeps its state when the items are reordered.
+  ///
+  /// It also keeps the view still: when items are inserted or removed above
+  /// it, the first visible tile with a key that is still in the list stays
+  /// where it is. Only its place along the scroll axis is kept: it may land in
+  /// another column, and the tiles around it may move. At the start of the
+  /// grid nothing is held, so new items at the top show up. Nor is it when the
+  /// visible tiles are sorted anew. The default constructor finds the
+  /// children's keys itself and does the same.
   final ChildIndexGetter? findItemIndexCallback;
 
   /// Whether to wrap each tile in an [AutomaticKeepAlive].
@@ -495,5 +503,5 @@ class MosaicCell extends SingleChildRenderObjectWidget {
 
   @override
   RenderMosaicCell createRenderObject(BuildContext context) =>
-      RenderMosaicCell();
+      RenderMosaicCell(keyed: key != null);
 }
