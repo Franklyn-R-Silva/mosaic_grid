@@ -2,9 +2,9 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
-## Unreleased
+## 0.2.0
 
-### Features
+### New features
 
 - Items inserted or removed above the view no longer move it: with
   `findItemIndexCallback`, or keyed `children`, the first visible keyed tile
@@ -41,7 +41,7 @@
 - The price row of the catalog's cards no longer overflows with large text.
 - The example has tests, which CI runs.
 
-### Docs
+### Documentation
 
 - `onEndReached` warns against `shrinkWrap` inside another scroll view, which
   loads every page at once. (#46)
