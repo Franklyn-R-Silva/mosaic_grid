@@ -1967,6 +1967,68 @@ void main() {
       expect(view.semanticChildCount, 7);
     });
 
+    for (final builder in [true, false]) {
+      final name = builder ? 'MosaicGrid.builder' : 'MosaicGrid';
+      MosaicGrid grid({
+        double? cacheExtent,
+        HitTestBehavior hitTestBehavior = HitTestBehavior.opaque,
+        int? semanticChildCount,
+      }) => builder
+          ? MosaicGrid.builder(
+              columns: const MosaicColumns.count(1),
+              cacheExtent: cacheExtent,
+              hitTestBehavior: hitTestBehavior,
+              semanticChildCount: semanticChildCount,
+              itemCount: 20,
+              itemBuilder: (_, i) => box(i, 100),
+            )
+          : MosaicGrid(
+              columns: const MosaicColumns.count(1),
+              cacheExtent: cacheExtent,
+              hitTestBehavior: hitTestBehavior,
+              semanticChildCount: semanticChildCount,
+              children: [for (var i = 0; i < 20; i++) box(i, 100)],
+            );
+      CustomScrollView view(WidgetTester tester) =>
+          tester.widget(find.byType(CustomScrollView));
+
+      testWidgets('$name builds tiles as far as cacheExtent', (tester) async {
+        // Tiles past the view are offstage, which finders skip by default.
+        bool isLaidOut(int index) => find
+            .byKey(ValueKey<int>(index), skipOffstage: false)
+            .evaluate()
+            .isNotEmpty;
+
+        // The 600 px view ends at item 5.
+        await tester.pumpWidget(harness(grid(cacheExtent: 50)));
+        expect(isLaidOut(6), isTrue);
+        expect(isLaidOut(7), isFalse);
+
+        await tester.pumpWidget(harness(grid(cacheExtent: 850)));
+        expect(isLaidOut(14), isTrue);
+        expect(isLaidOut(15), isFalse);
+      });
+
+      testWidgets('$name forwards hitTestBehavior', (tester) async {
+        await tester.pumpWidget(harness(grid()));
+        expect(view(tester).hitTestBehavior, HitTestBehavior.opaque);
+
+        await tester.pumpWidget(
+          harness(grid(hitTestBehavior: HitTestBehavior.translucent)),
+        );
+        expect(view(tester).hitTestBehavior, HitTestBehavior.translucent);
+      });
+
+      testWidgets('$name announces itemCount unless semanticChildCount is '
+          'given', (tester) async {
+        await tester.pumpWidget(harness(grid()));
+        expect(view(tester).semanticChildCount, 20);
+
+        await tester.pumpWidget(harness(grid(semanticChildCount: 5)));
+        expect(view(tester).semanticChildCount, 5);
+      });
+    }
+
     testWidgets('wraps tiles as asked', (tester) async {
       Finder inGrid(Type type) => find.descendant(
         of: find.byType(SliverMosaicGrid),

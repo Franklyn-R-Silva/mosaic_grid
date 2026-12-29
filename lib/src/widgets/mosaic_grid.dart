@@ -63,14 +63,17 @@ class MosaicGrid extends StatefulWidget {
     this.primary,
     this.physics,
     this.shrinkWrap = false,
+    this.cacheExtent,
     this.padding,
     this.addAutomaticKeepAlives = true,
     this.addRepaintBoundaries = true,
     this.addSemanticIndexes = true,
+    this.semanticChildCount,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
     this.restorationId,
     this.clipBehavior = Clip.hardEdge,
+    this.hitTestBehavior = HitTestBehavior.opaque,
   }) : assert(columnGap >= 0),
        assert(rowGap >= 0),
        assert(endReachedThreshold >= 0),
@@ -107,14 +110,17 @@ class MosaicGrid extends StatefulWidget {
     this.primary,
     this.physics,
     this.shrinkWrap = false,
+    this.cacheExtent,
     this.padding,
     this.addAutomaticKeepAlives = true,
     this.addRepaintBoundaries = true,
     this.addSemanticIndexes = true,
+    this.semanticChildCount,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
     this.restorationId,
     this.clipBehavior = Clip.hardEdge,
+    this.hitTestBehavior = HitTestBehavior.opaque,
   }) : assert(itemCount >= 0),
        assert(columnGap >= 0),
        assert(rowGap >= 0),
@@ -207,6 +213,13 @@ class MosaicGrid extends StatefulWidget {
   /// short grids, and without [onEndReached].
   final bool shrinkWrap;
 
+  /// How far before and after the visible area, in logical pixels, tiles are
+  /// built. Null means Flutter's default.
+  ///
+  /// A larger value leaves fewer blank tiles on a fast fling and keeps more
+  /// tiles in memory.
+  final double? cacheExtent;
+
   /// Space around the header, tiles and footer. Defaults to the
   /// [MediaQuery] padding along the scroll direction, like [ListView].
   final EdgeInsetsGeometry? padding;
@@ -220,6 +233,10 @@ class MosaicGrid extends StatefulWidget {
   /// Whether to wrap each tile in an [IndexedSemantics].
   final bool addSemanticIndexes;
 
+  /// The number of items announced to assistive technologies. Defaults to
+  /// [itemCount]. See [ScrollView.semanticChildCount].
+  final int? semanticChildCount;
+
   /// How the grid dismisses the keyboard. See
   /// [ScrollView.keyboardDismissBehavior].
   final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
@@ -232,6 +249,9 @@ class MosaicGrid extends StatefulWidget {
 
   /// See [ScrollView.clipBehavior].
   final Clip clipBehavior;
+
+  /// See [ScrollView.hitTestBehavior].
+  final HitTestBehavior hitTestBehavior;
 
   @override
   State<MosaicGrid> createState() => _MosaicGridState();
@@ -395,11 +415,15 @@ class _MosaicGridState extends State<MosaicGrid> {
         primary: widget.primary,
         physics: widget.physics,
         shrinkWrap: widget.shrinkWrap,
-        semanticChildCount: widget.itemCount,
+        // scrollCacheExtent needs Flutter 3.41; the package supports 3.32.
+        // ignore: deprecated_member_use
+        cacheExtent: widget.cacheExtent,
+        semanticChildCount: widget.semanticChildCount ?? widget.itemCount,
         dragStartBehavior: widget.dragStartBehavior,
         keyboardDismissBehavior: widget.keyboardDismissBehavior,
         restorationId: widget.restorationId,
         clipBehavior: widget.clipBehavior,
+        hitTestBehavior: widget.hitTestBehavior,
         slivers: <Widget>[
           Builder(
             builder: (BuildContext context) {

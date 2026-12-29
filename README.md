@@ -383,14 +383,17 @@ child is kept in memory).
 | `primary` | `bool?` | `null` | See `ScrollView.primary`. |
 | `physics` | `ScrollPhysics?` | `null` | Scroll physics. |
 | `shrinkWrap` | `bool` | `false` | Size to content (lays out every tile; keep it for short grids). |
+| `cacheExtent` | `double?` | `null` | Distance before and after the visible area, in pixels, where tiles are built; `null` is Flutter's default. |
 | `padding` | `EdgeInsetsGeometry?` | `MediaQuery` padding | Space around header, tiles and footer. |
 | `addAutomaticKeepAlives` | `bool` | `true` | Wrap tiles in `AutomaticKeepAlive`. |
 | `addRepaintBoundaries` | `bool` | `true` | Wrap tiles in `RepaintBoundary`. |
 | `addSemanticIndexes` | `bool` | `true` | Wrap tiles in `IndexedSemantics`. |
+| `semanticChildCount` | `int?` | `itemCount` | Number of items announced to assistive technologies. |
 | `keyboardDismissBehavior` | `ScrollViewKeyboardDismissBehavior?` | `null` | See `ScrollView`. |
 | `dragStartBehavior` | `DragStartBehavior` | `start` | See `ScrollView`. |
 | `restorationId` | `String?` | `null` | Restores the scroll offset. |
 | `clipBehavior` | `Clip` | `hardEdge` | Viewport clipping. |
+| `hitTestBehavior` | `HitTestBehavior` | `opaque` | See `ScrollView`. |
 
 ### `SliverMosaicGrid`
 
