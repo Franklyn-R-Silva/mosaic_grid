@@ -295,7 +295,9 @@ class _MosaicGridState extends State<MosaicGrid> {
 
   bool _handleNotification(Notification notification) {
     if (notification is ScrollUpdateNotification && notification.depth == 0) {
-      _checkEnd(notification.metrics);
+      // Once the grid is laid out at the new offset: until then it answers
+      // for the old one.
+      _scheduleEndCheck();
     } else if (notification is ScrollMetricsNotification &&
         notification.depth == 0) {
       _checkEnd(notification.metrics);

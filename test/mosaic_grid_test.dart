@@ -1817,28 +1817,34 @@ void main() {
       expect(headerInits, 1);
     });
 
-    testWidgets('onEndReached waits for the real end, not an estimate', (
-      tester,
-    ) async {
-      var calls = 0;
-      final controller = ScrollController();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        harness(
-          MosaicGrid.builder(
-            padding: EdgeInsets.zero,
-            scrollController: controller,
-            onEndReached: () => calls += 1,
-            itemCount: 400,
-            itemBuilder: (_, i) => box(i, i < 50 ? 50 : 500),
-          ),
-        ),
+    // At 100 px, the band built before the jump already reaches past the
+    // threshold; at 400 px it does not.
+    for (final threshold in [100.0, 400.0]) {
+      testWidgets(
+        'threshold $threshold waits for the real end, not an estimate',
+        (tester) async {
+          var calls = 0;
+          final controller = ScrollController();
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            harness(
+              MosaicGrid.builder(
+                padding: EdgeInsets.zero,
+                scrollController: controller,
+                endReachedThreshold: threshold,
+                onEndReached: () => calls += 1,
+                itemCount: 400,
+                itemBuilder: (_, i) => box(i, i < 50 ? 50 : 500),
+              ),
+            ),
+          );
+          controller.jumpTo(controller.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expect(controller.position.extentAfter, greaterThan(400));
+          expect(calls, 0);
+        },
       );
-      controller.jumpTo(controller.position.maxScrollExtent);
-      await tester.pumpAndSettle();
-      expect(controller.position.extentAfter, greaterThan(400));
-      expect(calls, 0);
-    });
+    }
 
     testWidgets('a threshold past the cache extent still fires in time', (
       tester,
