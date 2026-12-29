@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Features
+
+- `MosaicGrid` takes `cacheExtent`, `hitTestBehavior` and
+  `semanticChildCount`, as `GridView` does, and forwards them to its scroll
+  view. (#51)
+
 ### Fixes
 
 - `jumpToIndex` and `animateToIndex` work again while the grid is still
