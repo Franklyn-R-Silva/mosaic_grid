@@ -304,7 +304,8 @@ MosaicGrid.builder(
 ```
 
 When `endReachedKey` changes, the grid forgets that it already asked and checks
-the end again.
+the end again. A grid that [comes back](#tips) with another `endReachedKey` also
+drops the sizes it had measured.
 
 ## Jumping to an item
 
@@ -503,6 +504,31 @@ instead of building them again. With new column widths those are the old
 sizes until each tile scrolls back into view and is measured again; the grid
 corrects the scroll offset as it goes, so what you are looking at does not
 move.
+
+**Give the grid a `PageStorageKey` if it can leave the tree and come back**, as
+in a tab without keep-alive. Next to the scroll offset, which Flutter keeps,
+the grid keeps the sizes it measured, so it shows its tiles in the first frame
+however deep it was:
+
+```dart
+MosaicGrid.builder(key: const PageStorageKey('catalog'), ...)
+```
+
+Both live in the nearest `PageStorage`, in memory. Every route has one, which
+goes away with it: for a page that is popped and opened again, wrap the grid
+in a `PageStorage` whose bucket the app keeps outside the page. After the app
+is killed, `restorationId` brings back the offset only.
+
+- The sizes are dropped when the grid comes back with another `endReachedKey`,
+  or is emptied. Each `PageStorageKey` has its own, kept as long as the bucket:
+  in one that outlives the page, prefer a new `endReachedKey` to a new key per
+  search.
+- A tile whose size changed in the meantime is measured again when it comes
+  into view, and what you are looking at does not move. If the number of
+  columns, the gaps or the layout changed, the grid comes back at the same
+  offset, which may show other items.
+- Grids that share one scroll view are told apart by their place among its
+  slivers; if that can change, give each its own `PageStorageKey`.
 
 **Horizontal grids** work the same way: columns become rows across the height,
 and tiles choose their own width.

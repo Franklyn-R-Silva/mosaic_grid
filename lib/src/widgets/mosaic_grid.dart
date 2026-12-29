@@ -183,6 +183,9 @@ class MosaicGrid extends StatefulWidget {
   /// same length while the view stays at the end: a new search whose first
   /// page has as many items as the old list. Without a scroll or a change of
   /// [itemCount], nothing else tells the grid that the list is a new one.
+  ///
+  /// It also tells a grid that comes back under a [PageStorageKey] whether
+  /// the sizes it had measured are of the same list; if not, they are dropped.
   final Object? endReachedKey;
 
   /// Scrolls the grid to a given item. See [MosaicController].
@@ -363,20 +366,23 @@ class _MosaicGridState extends State<MosaicGrid> {
 
   @override
   Widget build(BuildContext context) {
-    final grid = SliverMosaicGrid.builder(
-      key: _gridKey,
-      itemCount: widget.itemCount,
-      itemBuilder: widget.itemBuilder,
-      columns: widget.columns,
-      layout: widget.layout,
-      columnGap: widget.columnGap,
-      rowGap: widget.rowGap,
-      columnSpan: widget.columnSpan,
-      controller: widget.controller,
-      findItemIndexCallback: widget.findItemIndexCallback,
-      addAutomaticKeepAlives: widget.addAutomaticKeepAlives,
-      addRepaintBoundaries: widget.addRepaintBoundaries,
-      addSemanticIndexes: widget.addSemanticIndexes,
+    final grid = MosaicListKey(
+      value: widget.endReachedKey,
+      child: SliverMosaicGrid.builder(
+        key: _gridKey,
+        itemCount: widget.itemCount,
+        itemBuilder: widget.itemBuilder,
+        columns: widget.columns,
+        layout: widget.layout,
+        columnGap: widget.columnGap,
+        rowGap: widget.rowGap,
+        columnSpan: widget.columnSpan,
+        controller: widget.controller,
+        findItemIndexCallback: widget.findItemIndexCallback,
+        addAutomaticKeepAlives: widget.addAutomaticKeepAlives,
+        addRepaintBoundaries: widget.addRepaintBoundaries,
+        addSemanticIndexes: widget.addSemanticIndexes,
+      ),
     );
     final header = widget.header;
     final footer = widget.footer;
