@@ -64,7 +64,11 @@ class MosaicCellConstraints extends BoxConstraints {
 /// changed, or its row changed height. Scrolling never triggers them.
 class RenderMosaicCell extends RenderProxyBox {
   /// Creates a cell around [child].
-  RenderMosaicCell({RenderBox? child}) : super(child);
+  RenderMosaicCell({this.keyed = false, RenderBox? child}) : super(child);
+
+  /// Whether the tile has a key, so its index says which item it shows. A tile
+  /// without one stays at its index and shows whatever item is there.
+  final bool keyed;
 
   /// The main-axis extent the child wants when it is not stretched, from the
   /// last layout.

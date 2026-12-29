@@ -21,6 +21,10 @@ class MosaicParentData extends SliverMultiBoxAdaptorParentData {
   /// one), whatever the text direction.
   double crossAxisOffset = 0.0;
 
+  /// The index the child had in the last layout. It differs from [index] once
+  /// a rebuild has found the child's key at another index.
+  int? placedIndex;
+
   @override
   String toString() => 'crossAxisOffset=$crossAxisOffset; ${super.toString()}';
 }
@@ -213,6 +217,10 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   // items far past them, so they come back with their state.
   final List<RenderBox> _parked = <RenderBox>[];
 
+  // The tile that holds the view still after items came or went, until the
+  // tiles around it are measured: a new item may now be the first one visible.
+  RenderBox? _held;
+
   @override
   void setupParentData(RenderObject child) {
     if (child.parentData is! MosaicParentData) {
@@ -356,14 +364,24 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     final end = start + constraints.remainingCacheExtent;
 
     var ledger = _ledger;
+    final kept = ledger == null ? null : _keptTiles(ledger);
     if (ledger == null ||
+        kept != null ||
         ledger.columnCount != columnCount ||
         ledger.rowGap != _rowGap ||
         !ledger.matches(_layout)) {
       // The old placement no longer applies. Place everything again, keeping
       // the item at the top of the viewport where it was.
       final previous = ledger;
-      final anchor = previous == null ? null : _findAnchor(previous);
+      final anchor = kept != null
+          ? _Anchor(
+              indexOf(_held!),
+              _drawnOffset(previous!, _placedIndexOf(_held!)!),
+              held: true,
+            )
+          : previous == null
+          ? null
+          : _findAnchor(previous);
       _aheadLast = -1; // spans clamp to the new column count
       ledger = _ledger = MosaicLedger.forLayout(
         _layout,
@@ -371,7 +389,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
         rowGap: _rowGap,
       );
       if (previous != null) {
-        _replay(previous, ledger);
+        _replay(previous, ledger, kept);
       }
       if (anchor != null) {
         // Only the anchor: the band is in the old placement's coordinates
@@ -498,6 +516,10 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     if (complete && lastChild != null && indexOf(lastChild!) == _count - 1) {
       childManager.setDidUnderflow(true);
     }
+    if (!_relayoutScheduled) {
+      _held = null;
+    }
+    _recordIndices();
     childManager.didFinishLayout();
   }
 
@@ -507,7 +529,81 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       SchedulerBinding.instance.addPostFrameCallback((_) => _corrections = 0);
     }
     geometry = SliverGeometry(scrollOffsetCorrection: correction);
+    _recordIndices();
     childManager.didFinishLayout();
+  }
+
+  int? _placedIndexOf(RenderBox child) =>
+      (child.parentData! as MosaicParentData).placedIndex;
+
+  void _recordIndices() {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      (child.parentData! as MosaicParentData).placedIndex = indexOf(child);
+    }
+  }
+
+  // The live keyed tiles that are still in the order [ledger] placed them in,
+  // if items that came or went have changed their indices; [_held] is then the
+  // first visible one. Null when there is nothing to hold still: no index
+  // changed, the view is at the start, or the list was sorted anew.
+  List<RenderBox>? _keptTiles(MosaicLedger ledger) {
+    final scrollOffset = constraints.scrollOffset;
+    if (scrollOffset <= 0.0) {
+      return null;
+    }
+    var moved = false;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final placed = _placedIndexOf(child);
+      moved = moved || (placed != null && placed != indexOf(child));
+    }
+    if (!moved) {
+      return null;
+    }
+    // The longest run of tiles in their old order. A tile that moved on its
+    // own, to the top or the end of the list, is not in it, so the view does
+    // not follow that tile. [ends] has the last tile of the best run of each
+    // length, [before] the tile that precedes each one in its run.
+    final ends = <RenderBox>[];
+    final before = <RenderBox, RenderBox>{};
+    var tiles = 0;
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      final placed = _placedIndexOf(child);
+      if (placed == null ||
+          placed >= ledger.committedCount ||
+          !(child as RenderMosaicCell).keyed) {
+        continue;
+      }
+      tiles += 1;
+      var length = ends.length;
+      while (length > 0 && _placedIndexOf(ends[length - 1])! > placed) {
+        length -= 1;
+      }
+      if (length > 0) {
+        before[child] = ends[length - 1];
+      }
+      if (length == ends.length) {
+        ends.add(child);
+      } else {
+        ends[length] = child;
+      }
+    }
+    if (ends.length * 2 <= tiles) {
+      return null;
+    }
+    final kept = <RenderBox>[];
+    for (RenderBox? tile = ends.last; tile != null; tile = before[tile]) {
+      kept.add(tile);
+    }
+    for (final tile in kept.reversed) {
+      final placed = _placedIndexOf(tile)!;
+      final offset = ledger.slotOffset(placed);
+      if (offset < _viewEnd &&
+          offset + ledger.slotExtent(placed) > scrollOffset) {
+        _held = tile;
+        return kept.reversed.toList();
+      }
+    }
+    return null;
   }
 
   // Places the items [previous] had measured into [ledger] from the extents it
@@ -516,10 +612,38 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   // layout keeps every extent exact. New column widths make them those of the
   // old width until each tile is measured again, as it comes into view —
   // [_place] notices the difference, and the anchor keeps the view still.
-  void _replay(MosaicLedger previous, MosaicLedger ledger) {
-    final count = math.min(previous.measuredCount, _count);
-    for (var i = 0; i < count; i++) {
-      ledger.add(_spanOf(i), previous.naturalExtent(i));
+  //
+  // With [kept] tiles, items came or went: each item takes the extent recorded
+  // for the old index the nearest kept tile points to, and one that had none
+  // takes the average until it is measured, in the same way.
+  void _replay(
+    MosaicLedger previous,
+    MosaicLedger ledger,
+    List<RenderBox>? kept,
+  ) {
+    final measured = previous.measuredCount;
+    var shift = 0;
+    var average = 0.0;
+    var next = 0;
+    if (kept != null) {
+      shift = indexOf(kept.first) - _placedIndexOf(kept.first)!;
+      for (var i = 0; i < measured; i++) {
+        average += previous.naturalExtent(i) / measured;
+      }
+    }
+    for (var i = 0; i < _count; i++) {
+      if (kept != null && next < kept.length && indexOf(kept[next]) == i) {
+        shift = i - _placedIndexOf(kept[next])!;
+        next += 1;
+      }
+      final old = i - shift;
+      if (old >= measured && next >= (kept?.length ?? 0)) {
+        break;
+      }
+      ledger.add(
+        _spanOf(i),
+        old < 0 || old >= measured ? average : previous.naturalExtent(old),
+      );
     }
   }
 
@@ -853,12 +977,13 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
 
   // The first live item still visible at the leading edge of the viewport, or
   // the end of the grid when all of it is above that edge: a tile there that
-  // changes size must not move the slivers after the grid.
+  // changes size must not move the slivers after the grid. [_held] goes first.
   _Anchor? _findAnchor(MosaicLedger ledger) {
     final scrollOffset = constraints.scrollOffset;
     if (scrollOffset <= 0.0) {
       return null;
     }
+    _Anchor? first;
     for (var child = firstChild; child != null; child = childAfter(child)) {
       final index = indexOf(child);
       if (index >= ledger.committedCount) {
@@ -866,14 +991,28 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       }
       final offset = ledger.slotOffset(index);
       if (offset + ledger.slotExtent(index) > scrollOffset) {
-        return _Anchor(index, offset);
+        first ??= _Anchor(index, offset);
+        if (_held == null) {
+          return first;
+        }
+        if (child == _held && offset < _viewEnd) {
+          return _Anchor(index, _drawnOffset(ledger, index), held: true);
+        }
       }
+    }
+    if (first != null) {
+      return first;
     }
     if (ledger.committedCount >= _count) {
       return _Anchor(_count - 1, ledger.contentExtent, atEnd: true);
     }
     return null;
   }
+
+  // Where the tile itself starts: [MosaicRowFit] may put it lower in its slot.
+  double _drawnOffset(MosaicLedger ledger, int index) =>
+      ledger.slotOffset(index) +
+      (ledger.slotExtent(index) - ledger.naturalExtent(index)) * _fitFactor;
 
   // How far to scroll so that [anchor] ends up where it was on screen.
   double? _anchorCorrection(MosaicLedger ledger, _Anchor anchor) {
@@ -882,6 +1021,8 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     }
     final now = anchor.atEnd
         ? ledger.contentExtent
+        : anchor.held
+        ? _drawnOffset(ledger, anchor.index)
         : ledger.slotOffset(anchor.index);
     final delta = now - anchor.offset;
     if (delta.abs() <= precisionErrorTolerance) {
@@ -941,11 +1082,18 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
 }
 
 class _Anchor {
-  const _Anchor(this.index, this.offset, {this.atEnd = false});
+  const _Anchor(
+    this.index,
+    this.offset, {
+    this.atEnd = false,
+    this.held = false,
+  });
 
   final int index;
 
-  // Where the item's slot starts, or where the grid ends if [atEnd].
+  // Where the item's slot starts, or the tile itself if [held], or where the
+  // grid ends if [atEnd].
   final double offset;
   final bool atEnd;
+  final bool held;
 }
