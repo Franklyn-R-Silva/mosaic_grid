@@ -2,6 +2,46 @@
 
 <!-- Add upcoming changes under a new "## Unreleased" heading. -->
 
+## Unreleased
+
+### Fixes
+
+- `jumpToIndex` and `animateToIndex` work again while the grid is still
+  flinging, or being dragged, when they are called. Since 0.1.8 they did
+  nothing then. (#43)
+- A mouse wheel, or a drag that has already ended, stops a jump whose target
+  is still being measured, as a drag in progress did. (#43)
+- `onEndReached` no longer fires far from the end because the extent of the
+  items not measured yet was estimated too short. (#44)
+- A rebuild reads `columnSpan` again even if it is the same function, such as
+  a top-level or static one. (#45)
+
+### Performance
+
+- A tile that changes size no longer makes the grid forget, and build again,
+  the items it had measured after it. The scroll extent stays exact too. (#48)
+
+### Example
+
+- The price row of the catalog's cards no longer overflows with large text.
+- The example has tests, which CI runs.
+
+### Docs
+
+- `onEndReached` warns against `shrinkWrap` inside another scroll view, which
+  loads every page at once. (#46)
+- The README says that masonry keeps many tiles built while a very tall one is
+  in view.
+
+### Tests
+
+- Tests for behavior that could break unnoticed: keyed reordering, horizontal
+  jumps, index errors, forwarded parameters and more. (#47)
+
+### CI
+
+- A release fails before publishing if the CHANGELOG has no section for it.
+
 ## 0.1.8
 
 ### Fixes

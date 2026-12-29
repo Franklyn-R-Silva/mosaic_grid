@@ -159,6 +159,10 @@ class MosaicGrid extends StatefulWidget {
   /// the view scrolls away from the end and comes back, or once
   /// [endReachedKey] changes. It never fires while the grid is empty — the
   /// first page is the app's to load.
+  ///
+  /// Do not combine it with [shrinkWrap] inside another scroll view: such a
+  /// grid is always at its own end, so every page would load at once. Use a
+  /// [SliverMosaicGrid] in the outer [CustomScrollView] instead.
   final VoidCallback? onEndReached;
 
   /// How close to the end, in logical pixels, [onEndReached] fires. Must not
@@ -200,7 +204,7 @@ class MosaicGrid extends StatefulWidget {
   /// Whether the grid sizes itself to its content along the main axis.
   ///
   /// Measuring a shrink-wrapped grid lays out every tile, so keep it for
-  /// short grids.
+  /// short grids, and without [onEndReached].
   final bool shrinkWrap;
 
   /// Space around the header, tiles and footer. Defaults to the
@@ -314,6 +318,13 @@ class _MosaicGridState extends State<MosaicGrid> {
     if (onEndReached == null ||
         widget.itemCount == 0 ||
         _endReachedAt == widget.itemCount) {
+      return;
+    }
+    final grid = _gridKey.currentContext?.findRenderObject();
+    if (grid is RenderSliverMosaic &&
+        !grid.measureAhead(widget.endReachedThreshold)) {
+      // Near the end only by an estimate: look again once it is measured.
+      _scheduleEndCheck();
       return;
     }
     _endReachedAt = widget.itemCount;

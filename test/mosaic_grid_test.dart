@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,15 +42,17 @@ double varied(int index) => 40.0 + (index * 37) % 90;
 /// A scroll view whose cache extent is 250 px on every SDK, for tests that
 /// count which tiles are built. Flutter 3.52 made the default a fraction of
 /// the viewport (0.8, so 480 px in a 600 px view).
-Widget pinnedCache(Widget sliver, {ScrollController? controller}) {
-  return CustomScrollView(
-    controller: controller,
-    // scrollCacheExtent needs Flutter 3.41; the package supports 3.32.
-    // ignore: deprecated_member_use
-    cacheExtent: 250,
-    slivers: [sliver],
-  );
-}
+Widget pinnedCache(Widget sliver, {ScrollController? controller}) =>
+    pinnedCacheSlivers(controller, [sliver]);
+
+Widget pinnedCacheSlivers(ScrollController? controller, List<Widget> slivers) =>
+    CustomScrollView(
+      controller: controller,
+      // scrollCacheExtent needs Flutter 3.41; the package supports 3.32.
+      // ignore: deprecated_member_use
+      cacheExtent: 250,
+      slivers: slivers,
+    );
 
 Matcher rectCloseTo(Rect expected) => isA<Rect>()
     .having((r) => r.left, 'left', closeTo(expected.left, 1e-6))
@@ -117,6 +120,8 @@ void main() {
         find.byType(SliverMosaicGrid),
       );
       expect(sliver.geometry!.paintExtent, 600);
+      // Tiles reach past the view, so the viewport has to clip them.
+      expect(sliver.geometry!.hasVisualOverflow, isTrue);
     });
 
     testWidgets('a tile that resizes keeps its state, as do the others', (
@@ -887,6 +892,7 @@ void main() {
       final mosaic = MosaicController();
       expect(mosaic.isAttached, isFalse);
       await mosaic.jumpToIndex(3);
+      await mosaic.animateToIndex(3, duration: const Duration(seconds: 1));
     });
 
     testWidgets('passes to the grid that replaces its own', (tester) async {
@@ -954,6 +960,441 @@ void main() {
       // The view stays where the user took it, not at item 150.
       expect(controller.offset, lessThan(grabbedAt));
       expect(isBuilt(150), isFalse);
+    });
+
+    testWidgets('B1: jumpToIndex keeps the item clear of a pinned header', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            slivers: [
+              const PinnedHeaderSliver(child: SizedBox(height: 64)),
+              SliverMosaicGrid.builder(
+                controller: mosaic,
+                columns: const MosaicColumns.count(1),
+                itemCount: 200,
+                itemBuilder: (_, i) => box(i, 100),
+              ),
+            ],
+          ),
+        ),
+      );
+      final done = mosaic.jumpToIndex(120);
+      await tester.pumpAndSettle();
+      await done;
+      // Below the 64 px pinned header, not under it at y = 0.
+      expect(rectOf(tester, 120).top, closeTo(64, 0.5));
+    });
+
+    testWidgets('B2: a footer that goes away does not cancel a pending jump', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      Future<void> pumpGrid({required bool footer}) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            footer: footer ? const SizedBox(height: 50) : null,
+            itemCount: 3000,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await pumpGrid(footer: true);
+      final done = mosaic.jumpToIndex(200);
+      await pumpGrid(footer: false); // the last page arrived: no loading row
+      await tester.pumpAndSettle();
+      await done;
+      expect(find.byKey(const ValueKey<int>(200)), findsOneWidget);
+      expect(rectOf(tester, 200).top, closeTo(0, 0.5));
+    });
+
+    testWidgets('B2: a header that appears does not cancel a pending jump', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      final showHeader = ValueNotifier<bool>(false);
+      addTearDown(showHeader.dispose);
+      await tester.pumpWidget(
+        harness(
+          ValueListenableBuilder<bool>(
+            valueListenable: showHeader,
+            builder: (_, show, _) => MosaicGrid.builder(
+              padding: EdgeInsets.zero,
+              controller: mosaic,
+              columns: const MosaicColumns.count(1),
+              header: show ? const SizedBox(height: 50) : null,
+              itemCount: 200,
+              itemBuilder: (_, i) => box(i, 100),
+            ),
+          ),
+        ),
+      );
+      showHeader.value = true;
+      final done = mosaic.jumpToIndex(100);
+      await tester.pumpAndSettle();
+      await done;
+      expect(rectOf(tester, 100).top, closeTo(0, 0.5));
+    });
+
+    testWidgets(
+      'B3: a drag while the target is being measured stops animateToIndex',
+      (tester) async {
+        final mosaic = MosaicController();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        Widget slowTile(int i) {
+          // 1 ms per build: the grid measures only its per-layout minimum (32
+          // items) each frame, so reaching item 1000 takes ~30 frames.
+          final watch = Stopwatch()..start();
+          while (watch.elapsedMicroseconds < 1000) {}
+          return box(i, 100);
+        }
+
+        await tester.pumpWidget(
+          harness(
+            MosaicGrid.builder(
+              padding: EdgeInsets.zero,
+              controller: mosaic,
+              scrollController: controller,
+              columns: const MosaicColumns.count(1),
+              itemCount: 2000,
+              itemBuilder: (_, i) => slowTile(i),
+            ),
+          ),
+        );
+        final done = mosaic.animateToIndex(
+          1000,
+          duration: const Duration(milliseconds: 300),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+
+        // The user grabs the grid while it is still measuring towards 1000.
+        final gesture = await tester.startGesture(const Offset(150, 300));
+        await gesture.moveBy(const Offset(0, -60));
+        await tester.pump(const Duration(milliseconds: 16));
+        await gesture.moveBy(const Offset(0, -60));
+        await tester.pump(const Duration(milliseconds: 16));
+        final userOffset = controller.offset;
+        expect(userOffset, greaterThan(0));
+
+        // Finger still down while measuring ends and any animation would run.
+        for (var k = 0; k < 80; k++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(find.byKey(const ValueKey<int>(1000)), findsNothing);
+        expect(controller.offset, closeTo(userOffset, 0.5));
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+        await done;
+      },
+    );
+
+    testWidgets('B4: jumpToIndex reaches an item added in the same frame', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      final count = ValueNotifier<int>(200);
+      addTearDown(count.dispose);
+      await tester.pumpWidget(
+        harness(
+          ValueListenableBuilder<int>(
+            valueListenable: count,
+            builder: (_, n, _) => MosaicGrid.builder(
+              padding: EdgeInsets.zero,
+              controller: mosaic,
+              columns: const MosaicColumns.count(1),
+              itemCount: n,
+              itemBuilder: (_, i) => box(i, 100),
+            ),
+          ),
+        ),
+      );
+      // Add an item, then reveal it: the common 'add and scroll to it' flow.
+      count.value = 201;
+      final done = mosaic.jumpToIndex(200);
+      await tester.pumpAndSettle();
+      await done;
+      // The last item sits at the trailing edge (the scroll stops at the end).
+      expect(rectOf(tester, 200).bottom, closeTo(600, 0.5));
+    });
+
+    testWidgets('B5: animateToIndex with a zero duration jumps', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            columns: const MosaicColumns.count(1),
+            itemCount: 200,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      final done = mosaic.animateToIndex(50, duration: Duration.zero);
+      await tester.pumpAndSettle();
+      await done;
+      expect(rectOf(tester, 50).top, closeTo(0, 0.5));
+    });
+
+    testWidgets('B6: jumpToIndex reaches an item of a grid above the center', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      const center = ValueKey<String>('center');
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            center: center,
+            slivers: [
+              SliverMosaicGrid.builder(
+                controller: mosaic,
+                columns: const MosaicColumns.count(1),
+                itemCount: 200,
+                itemBuilder: (_, i) => box(i, 100),
+              ),
+              const SliverToBoxAdapter(
+                key: center,
+                child: SizedBox(height: 600),
+              ),
+            ],
+          ),
+        ),
+      );
+      final done = mosaic.jumpToIndex(50);
+      await tester.pumpAndSettle();
+      await done;
+      expect(rectOf(tester, 50).top, closeTo(0, 0.5));
+    });
+
+    testWidgets('jumpToIndex works while the grid is still flinging', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            scrollController: controller,
+            itemCount: 1000,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await tester.fling(find.byType(MosaicGrid), const Offset(0, -400), 3000);
+      await tester.pump(const Duration(milliseconds: 50)); // still moving
+      final done = mosaic.jumpToIndex(0);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 0);
+    });
+
+    testWidgets('animateToIndex works while the grid is still flinging', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            scrollController: controller,
+            itemCount: 1000,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await tester.fling(find.byType(MosaicGrid), const Offset(0, -400), 3000);
+      await tester.pump(const Duration(milliseconds: 50)); // still moving
+      final done = mosaic.animateToIndex(
+        0,
+        duration: const Duration(milliseconds: 300),
+      );
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 0);
+    });
+
+    testWidgets('a mouse wheel while measuring stops the jump', (tester) async {
+      final mosaic = MosaicController();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            scrollController: controller,
+            itemCount: 2000,
+            itemBuilder: (_, i) {
+              // 1 ms per tile, so reaching item 600 takes many frames.
+              final watch = Stopwatch()..start();
+              while (watch.elapsedMicroseconds < 1000) {}
+              return box(i, 100);
+            },
+          ),
+        ),
+      );
+      final done = mosaic.jumpToIndex(600);
+      await tester.pump();
+      final mouse = TestPointer(1, PointerDeviceKind.mouse)
+        ..hover(const Offset(150, 300));
+      await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+      await tester.pump();
+      expect(controller.offset, 120);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 120);
+    });
+
+    testWidgets('a jump replaces a drag that began before it', (tester) async {
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            itemCount: 300,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      final gesture = await tester.startGesture(const Offset(150, 300));
+      await gesture.moveBy(const Offset(0, -100));
+      await tester.pump();
+      final done = mosaic.jumpToIndex(100);
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, -100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await done;
+      expect(rectOf(tester, 100).top, closeTo(0, 0.5));
+    });
+
+    testWidgets('an index outside the grid is a RangeError', (tester) async {
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            controller: mosaic,
+            itemCount: 3,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await expectLater(mosaic.jumpToIndex(-1), throwsRangeError);
+      final past = expectLater(mosaic.jumpToIndex(3), throwsRangeError);
+      await tester.pump();
+      await past;
+    });
+
+    for (final direction in TextDirection.values) {
+      testWidgets('jumps in a horizontal ${direction.name} grid', (
+        tester,
+      ) async {
+        final mosaic = MosaicController();
+        await tester.pumpWidget(
+          harness(
+            textDirection: direction,
+            MosaicGrid.builder(
+              padding: EdgeInsets.zero,
+              scrollDirection: Axis.horizontal,
+              controller: mosaic,
+              itemCount: 200,
+              itemBuilder: (_, i) => box(i, varied(i), axis: Axis.horizontal),
+            ),
+          ),
+        );
+        final done = mosaic.jumpToIndex(120);
+        await tester.pumpAndSettle();
+        await done;
+        final rect = rectOf(tester, 120);
+        direction == TextDirection.ltr
+            ? expect(rect.left, closeTo(0, 0.5))
+            : expect(rect.right, closeTo(300, 0.5));
+      });
+    }
+
+    testWidgets('a new controller on the same grid takes over', (tester) async {
+      final first = MosaicController();
+      final second = MosaicController();
+      Future<void> pumpGrid(MosaicController controller) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: controller,
+            itemCount: 300,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await pumpGrid(first);
+      await pumpGrid(second);
+      expect(first.isAttached, isFalse);
+      final done = second.jumpToIndex(200);
+      await tester.pumpAndSettle();
+      await done;
+      expect(rectOf(tester, 200).top, closeTo(0, 0.5));
+    });
+
+    testWidgets('a scroll by the app during animateToIndex wins', (
+      tester,
+    ) async {
+      final mosaic = MosaicController();
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            scrollController: controller,
+            itemCount: 300,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      final done = mosaic.animateToIndex(
+        200,
+        duration: const Duration(seconds: 1),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      controller.jumpTo(500);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 500);
+    });
+
+    testWidgets('a jump completes when its grid goes away', (tester) async {
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            controller: mosaic,
+            itemCount: 3000,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      var completed = false;
+      final done = mosaic.jumpToIndex(2000).then((_) => completed = true);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(completed, isTrue);
+      await done;
     });
   });
 
@@ -1305,6 +1746,668 @@ void main() {
       expect(rectOf(tester, 0), const Rect.fromLTWH(10, 0, 50, 300));
       expect(seen, const EdgeInsets.fromLTRB(0, 20, 0, 40));
     });
+
+    testWidgets('B17: a throwing itemBuilder reports only its own error', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            itemCount: 3,
+            itemBuilder: (_, i) {
+              if (i == 1) {
+                throw StateError('bad item');
+              }
+              return box(i, 50);
+            },
+          ),
+        ),
+      );
+      // A layout assertion after the StateError would make the binding
+      // report 'Multiple exceptions' instead.
+      expect(tester.takeException(), isA<StateError>());
+      expect(find.byKey(const ValueKey<int>(0)), findsOneWidget);
+    });
+
+    testWidgets('B18: a raised endReachedThreshold that the view is within '
+        'fires', (tester) async {
+      var calls = 0;
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Future<void> pumpGrid(double threshold) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            scrollController: controller,
+            columns: const MosaicColumns.count(1),
+            endReachedThreshold: threshold,
+            onEndReached: () => calls += 1,
+            itemCount: 20, // 2000 px in a 600 px view
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await pumpGrid(400);
+      await tester.pump();
+      controller.jumpTo(900); // 500 px from the end
+      await tester.pump();
+      expect(calls, 0);
+
+      await pumpGrid(800);
+      await tester.pump();
+      expect(calls, 1);
+    });
+
+    testWidgets('B19: the header keeps its state when padding switches to '
+        'default', (tester) async {
+      var headerInits = 0;
+      Future<void> pumpGrid(EdgeInsets? padding) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: padding,
+            header: _Header(onInit: () => headerInits += 1),
+            itemCount: 4,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await pumpGrid(EdgeInsets.zero);
+      await pumpGrid(null);
+      expect(headerInits, 1);
+    });
+
+    testWidgets('onEndReached waits for the real end, not an estimate', (
+      tester,
+    ) async {
+      var calls = 0;
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            scrollController: controller,
+            onEndReached: () => calls += 1,
+            itemCount: 400,
+            itemBuilder: (_, i) => box(i, i < 50 ? 50 : 500),
+          ),
+        ),
+      );
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(controller.position.extentAfter, greaterThan(400));
+      expect(calls, 0);
+    });
+
+    testWidgets('a threshold past the cache extent still fires in time', (
+      tester,
+    ) async {
+      var calls = 0;
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            scrollController: controller,
+            columns: const MosaicColumns.count(1),
+            endReachedThreshold: 2000,
+            onEndReached: () => calls += 1,
+            itemCount: 100, // 10,000 px
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      controller.jumpTo(7300); // 2,100 px from the end
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+      controller.jumpTo(7500); // 1,900 px from the end
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+    });
+
+    testWidgets('a scroll view inside a tile does not ask for a page', (
+      tester,
+    ) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            columns: const MosaicColumns.count(1),
+            onEndReached: () => calls += 1,
+            endReachedThreshold: 100,
+            itemCount: 8, // all measured, 200 px past the view
+            itemBuilder: (_, i) => SizedBox(
+              height: 100,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [for (var k = 0; k < 9; k++) box(100 + k, 100)],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.drag(find.byType(ListView).first, const Offset(-900, 0));
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+    });
+
+    testWidgets('tiles keep their state when keyed items are reordered', (
+      tester,
+    ) async {
+      final inits = <int, int>{};
+      Widget tile(int id) =>
+          KeyedSubtree(key: ValueKey('id $id'), child: _Counted(id, 50, inits));
+      Future<void> pumpBuilder(List<int> ids) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            itemCount: ids.length,
+            addAutomaticKeepAlives: false,
+            findItemIndexCallback: (key) {
+              final i = ids.indexWhere((id) => key == ValueKey('id $id'));
+              return i < 0 ? null : i;
+            },
+            itemBuilder: (_, i) => tile(ids[i]),
+          ),
+        ),
+      );
+      Future<void> pumpChildren(List<int> ids) => tester.pumpWidget(
+        harness(
+          MosaicGrid(
+            addAutomaticKeepAlives: false,
+            children: [for (final id in ids) tile(id)],
+          ),
+        ),
+      );
+      for (final pump in [pumpBuilder, pumpChildren]) {
+        inits.clear();
+        await tester.pumpWidget(const SizedBox());
+        await pump([0, 1, 2, 3, 4, 5]);
+        await pump([5, 0, 1, 2, 3, 4]);
+        expect(inits, {for (var id = 0; id < 6; id++) id: 1});
+      }
+    });
+
+    testWidgets('forwards its scroll view parameters', (tester) async {
+      const physics = NeverScrollableScrollPhysics();
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            reverse: true,
+            primary: false,
+            physics: physics,
+            restorationId: 'grid',
+            clipBehavior: Clip.none,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            itemCount: 7,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      final view = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView),
+      );
+      expect(view.reverse, isTrue);
+      expect(view.primary, isFalse);
+      expect(view.physics, physics);
+      expect(view.restorationId, 'grid');
+      expect(view.clipBehavior, Clip.none);
+      expect(
+        view.keyboardDismissBehavior,
+        ScrollViewKeyboardDismissBehavior.onDrag,
+      );
+      expect(view.semanticChildCount, 7);
+    });
+
+    testWidgets('wraps tiles as asked', (tester) async {
+      Finder inGrid(Type type) => find.descendant(
+        of: find.byType(SliverMosaicGrid),
+        matching: find.byType(type),
+      );
+      for (final wrapped in [true, false]) {
+        await tester.pumpWidget(
+          harness(
+            MosaicGrid.builder(
+              addAutomaticKeepAlives: wrapped,
+              addRepaintBoundaries: wrapped,
+              addSemanticIndexes: wrapped,
+              itemCount: 3,
+              itemBuilder: (_, i) => box(i, 100),
+            ),
+          ),
+        );
+        final count = wrapped ? findsNWidgets(3) : findsNothing;
+        expect(inGrid(AutomaticKeepAlive), count);
+        expect(inGrid(RepaintBoundary), count);
+        expect(inGrid(IndexedSemantics), count);
+      }
+    });
+  });
+
+  group('RenderSliverMosaic', () {
+    testWidgets('B8: a far jumpToIndex keeps the tiles on screen while it '
+        'measures', (tester) async {
+      final inits = <int, int>{};
+      final mosaic = MosaicController();
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            // ignore: deprecated_member_use
+            cacheExtent: 250,
+            slivers: [
+              SliverMosaicGrid.builder(
+                controller: mosaic,
+                columns: const MosaicColumns.count(3),
+                addAutomaticKeepAlives: false,
+                itemCount: 300,
+                itemBuilder: (_, i) => _Counted(i, 100, inits),
+              ),
+            ],
+          ),
+        ),
+      );
+      // Items 0-17 are on screen; the cache band ends with item 26.
+      for (var i = 0; i < 18; i++) {
+        expect(inits[i], 1);
+      }
+      // Item 59 is the 33rd item past the band, far enough to measure it
+      // without keeping the items in between.
+      final done = mosaic.jumpToIndex(59);
+      await tester.pumpAndSettle();
+      await done;
+      for (var i = 0; i < 18; i++) {
+        expect(inits[i], 1, reason: 'on-screen item $i was built again');
+      }
+      // Kept only while measuring: off screen now, they are let go.
+      expect(find.byKey(const ValueKey<int>(0)), findsNothing);
+    });
+
+    testWidgets('B9: a quick scroll down after scrolling up keeps the tiles '
+        'with 12 columns', (tester) async {
+      final inits = <int, int>{};
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            controller: controller,
+            // ignore: deprecated_member_use
+            cacheExtent: 250,
+            slivers: [
+              SliverMosaicGrid.builder(
+                columns: const MosaicColumns.count(12),
+                addAutomaticKeepAlives: false,
+                itemCount: 300,
+                itemBuilder: (_, i) => _Counted(i, 100, inits),
+              ),
+            ],
+          ),
+        ),
+      );
+      controller.jumpTo(1000); // measures rows 0-18, items 0-227
+      await tester.pumpAndSettle();
+      controller.jumpTo(700); // live tiles 48-191
+      await tester.pump();
+      final before = Map<int, int>.of(inits);
+
+      controller.jumpTo(1100); // needs item 228, 37 past the last live tile
+      await tester.pump();
+      for (var i = 132; i < 192; i++) {
+        expect(
+          inits[i],
+          before[i],
+          reason: 'on-screen item $i was built again',
+        );
+      }
+    });
+
+    testWidgets('B10: a grid tile that grows above the view does not move '
+        'the sliver after the grid', (tester) async {
+      final grow = ValueNotifier<double>(100);
+      addTearDown(grow.dispose);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      const after = ValueKey<String>('after');
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            controller: controller,
+            // ignore: deprecated_member_use
+            cacheExtent: 250,
+            slivers: [
+              SliverMosaicGrid.builder(
+                columns: const MosaicColumns.count(2),
+                itemCount: 10,
+                itemBuilder: (_, i) => i == 9
+                    ? ValueListenableBuilder<double>(
+                        valueListenable: grow,
+                        builder: (_, h, _) => SizedBox(height: h),
+                      )
+                    : const SizedBox(height: 100),
+              ),
+              const SliverToBoxAdapter(
+                child: SizedBox(key: after, height: 2000),
+              ),
+            ],
+          ),
+        ),
+      );
+      // 100 px into the box; grid rows 3-4 live in the cache.
+      controller.jumpTo(600);
+      await tester.pump();
+      expect(tester.getRect(find.byKey(after)).top, -100);
+
+      grow.value = 300;
+      await tester.pump();
+      expect(tester.getRect(find.byKey(after)).top, -100);
+      expect(controller.offset, 800);
+    });
+
+    testWidgets('B11: tiles that shrink 8x on a wider grid settle within the '
+        'layout cycle limit', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Future<void> pumpWidth(double width) => tester.pumpWidget(
+        harness(
+          width: width,
+          CustomScrollView(
+            controller: controller,
+            // ignore: deprecated_member_use
+            cacheExtent: 1000,
+            slivers: [
+              SliverMosaicGrid.builder(
+                columns: const MosaicColumns.count(1),
+                itemCount: 200,
+                itemBuilder: (_, i) => LayoutBuilder(
+                  key: ValueKey<int>(i),
+                  builder: (_, c) => SizedBox(height: 40000 / c.maxWidth),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await pumpWidth(100); // every tile 400 px
+      controller.jumpTo(20000); // item 50 at the top
+      await tester.pumpAndSettle();
+      expect(rectOf(tester, 50).top, 0);
+
+      await pumpWidth(800); // every tile 50 px
+      expect(tester.takeException(), isNull);
+      expect(rectOf(tester, 50).top, closeTo(0, 1e-6));
+
+      // The tiles above in the cache, measured again over the next frames,
+      // do not move the view either.
+      await tester.pumpAndSettle();
+      expect(rectOf(tester, 50).top, closeTo(0, 1e-6));
+    });
+
+    testWidgets('B12: a shrink-wrapped grid has its content height in the '
+        'first frame', (tester) async {
+      // 20 rows of 50 px, then 30 rows of 200 px: 7000 px in all.
+      double extentOf(int i) => i < 40 ? 50 : 200;
+      await tester.pumpWidget(
+        harness(
+          SingleChildScrollView(
+            child: Column(
+              children: [
+                MosaicGrid.builder(
+                  padding: EdgeInsets.zero,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  columns: const MosaicColumns.count(2),
+                  itemCount: 100,
+                  // Each tile takes 1 ms to lay out, so 32 of them exceed the
+                  // 12 ms measuring budget on any machine.
+                  itemBuilder: (_, i) =>
+                      _Slow(child: SizedBox(height: extentOf(i))),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(MosaicGrid)).height, 7000);
+    });
+
+    testWidgets('a tile that changes size keeps what was measured after it', (
+      tester,
+    ) async {
+      for (final layout in const [
+        MosaicLayout.rows(),
+        MosaicLayout.masonry(),
+      ]) {
+        var built = 0;
+        final mosaic = MosaicController();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        final first = ValueNotifier<double>(100);
+        addTearDown(first.dispose);
+        await tester.pumpWidget(
+          harness(
+            MosaicGrid.builder(
+              key: ValueKey(layout),
+              padding: EdgeInsets.zero,
+              layout: layout,
+              columns: const MosaicColumns.count(1),
+              controller: mosaic,
+              scrollController: controller,
+              itemCount: 1000,
+              itemBuilder: (_, i) {
+                built += 1;
+                return i == 0
+                    ? ValueListenableBuilder<double>(
+                        valueListenable: first,
+                        builder: (_, h, _) => SizedBox(height: h),
+                      )
+                    : box(i, varied(i));
+              },
+            ),
+          ),
+        );
+        Future<void> jump(int index) async {
+          final done = mosaic.jumpToIndex(index);
+          await tester.pumpAndSettle();
+          await done;
+        }
+
+        await jump(999);
+        await jump(0);
+        final extent = controller.position.maxScrollExtent;
+
+        first.value = 180;
+        await tester.pump();
+        expect(controller.position.maxScrollExtent, closeTo(extent + 80, 1e-6));
+        built = 0;
+        await jump(800);
+        expect(built, lessThan(100));
+        expect(rectOf(tester, 800).top, closeTo(0, 0.5));
+      }
+    });
+
+    testWidgets('the next sliver stays off the grid during a long jump', (
+      tester,
+    ) async {
+      const after = ValueKey<String>('after');
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        harness(
+          pinnedCacheSlivers(controller, [
+            SliverMosaicGrid.builder(
+              itemCount: 2000,
+              itemBuilder: (_, i) => _Slow(child: box(i, 100)),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(key: after, height: 50)),
+          ]),
+        ),
+      );
+      controller.jumpTo(50000);
+      await tester.pump(); // only a slice is measured
+      expect(isBuilt(1000), isFalse);
+      expect(find.byKey(after), findsNothing);
+    });
+
+    testWidgets('a new layout is applied to a grid on screen', (tester) async {
+      Future<void> pumpLayout(MosaicLayout layout) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            layout: layout,
+            itemCount: 4,
+            itemBuilder: (_, i) => box(i, i.isEven ? 100 : 40),
+          ),
+        ),
+      );
+      await pumpLayout(const MosaicLayout.rows());
+      expect(rectOf(tester, 2), const Rect.fromLTWH(0, 100, 150, 100));
+      await pumpLayout(const MosaicLayout.masonry());
+      expect(rectOf(tester, 2), const Rect.fromLTWH(150, 40, 150, 100));
+    });
+
+    testWidgets('a stretched tile that outgrows its row is held to it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            itemCount: 2,
+            itemBuilder: (_, i) =>
+                i == 0 ? const _Greedy(key: ValueKey<int>(0)) : box(i, 100),
+          ),
+        ),
+      );
+      expect(rectOf(tester, 0).height, 100);
+    });
+  });
+
+  group('spans and extents', () {
+    testWidgets('B14: masonry with every tile two of three columns wide keeps '
+        'the tiles on screen while it measures', (tester) async {
+      final inits = <int, int>{};
+      await tester.pumpWidget(
+        harness(
+          CustomScrollView(
+            // ignore: deprecated_member_use
+            cacheExtent: 250,
+            slivers: [
+              SliverMosaicGrid.builder(
+                layout: const MosaicLayout.masonry(),
+                columns: const MosaicColumns.count(3),
+                columnSpan: (_) => 2,
+                addAutomaticKeepAlives: false,
+                // Far more than one frame's measuring budget.
+                itemCount: 100000,
+                itemBuilder: (_, i) => _Counted(i, 100, inits),
+              ),
+            ],
+          ),
+        ),
+      );
+      // Three layouts in all: enough for the far-measure path to run even if
+      // the first frame measured only the minimum 32 items.
+      await tester.pump();
+      await tester.pump();
+      // Items 0-5 are on screen at the top of the view in any placement.
+      for (var i = 0; i < 6; i++) {
+        expect(inits[i], 1, reason: 'item $i was built again');
+      }
+      // No item one column wide can fill the third column, so the view is
+      // covered: the grid does not go on measuring all 100,000 items.
+      expect(tester.binding.hasScheduledFrame, isFalse);
+    });
+
+    testWidgets('B15: a wide tile made narrower rejoins a row taller than the '
+        'cache without a scroll', (tester) async {
+      Future<void> pumpWide(int? wide) => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            columns: const MosaicColumns.count(3),
+            columnSpan: (i) => i == wide ? 2 : 1,
+            itemCount: 6,
+            itemBuilder: (_, i) => box(i, 1200),
+          ),
+        ),
+      );
+      await pumpWide(2);
+      await pumpWide(null);
+      expect(find.byKey(const ValueKey<int>(2)), findsOneWidget);
+      expect(rectOf(tester, 2), const Rect.fromLTWH(200, 0, 100, 1200));
+    });
+
+    test('B16: a capped minExtent resolves an unbounded extent to its cap', () {
+      expect(
+        const MosaicColumns.minExtent(
+          180,
+          maxCount: 4,
+        ).resolve(double.infinity, 12),
+        4,
+      );
+      expect(
+        const MosaicColumns.minExtent(180).resolve(double.infinity, 12),
+        1,
+      );
+      expect(
+        const MosaicColumns.maxExtent(180).resolve(double.infinity, 12),
+        1,
+      );
+    });
+
+    testWidgets('a rebuild re-reads spans from the same function', (
+      tester,
+    ) async {
+      var wide = true;
+      int span(int i) => wide ? 2 : 1;
+      final columnSpan = span; // the same function object in every build
+      Future<void> pumpGrid() => tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            columns: const MosaicColumns.count(3),
+            columnSpan: columnSpan,
+            itemCount: 300,
+            itemBuilder: (_, i) => box(i, 100),
+          ),
+        ),
+      );
+      await pumpGrid();
+      expect(rectOf(tester, 0).width, 200);
+      wide = false;
+      await pumpGrid();
+      expect(rectOf(tester, 0).width, 100);
+    });
+
+    testWidgets('spans below 1 and gaps wider than the grid are safe', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            padding: EdgeInsets.zero,
+            columnSpan: (i) => -i,
+            itemCount: 3,
+            itemBuilder: (_, i) => box(i, 10),
+          ),
+        ),
+      );
+      expect(rectOf(tester, 1), const Rect.fromLTWH(150, 0, 150, 10));
+      expect(rectOf(tester, 2), const Rect.fromLTWH(0, 10, 150, 10));
+
+      await tester.pumpWidget(
+        harness(
+          MosaicGrid.builder(
+            columnGap: 1000,
+            itemCount: 3,
+            itemBuilder: (_, i) => box(i, 10),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 
@@ -1361,4 +2464,58 @@ class _CountedState extends State<_Counted> {
   @override
   Widget build(BuildContext context) =>
       SizedBox(key: ValueKey<int>(widget.index), height: widget.extent);
+}
+
+class _Header extends StatefulWidget {
+  const _Header({required this.onInit});
+
+  final VoidCallback onInit;
+
+  @override
+  State<_Header> createState() => _HeaderState();
+}
+
+class _HeaderState extends State<_Header> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(height: 50);
+}
+
+class _Slow extends SingleChildRenderObjectWidget {
+  const _Slow({super.child});
+
+  @override
+  RenderProxyBox createRenderObject(BuildContext context) => _RenderSlow();
+}
+
+class _RenderSlow extends RenderProxyBox {
+  @override
+  void performLayout() {
+    final clock = Stopwatch()..start();
+    while (clock.elapsedMicroseconds < 1000) {}
+    super.performLayout();
+  }
+}
+
+/// 50 px tall, but twice any minimum height it is given.
+class _Greedy extends LeafRenderObjectWidget {
+  const _Greedy({super.key});
+
+  @override
+  RenderBox createRenderObject(BuildContext context) => _RenderGreedy();
+}
+
+class _RenderGreedy extends RenderBox {
+  @override
+  void performLayout() => size = constraints.constrain(
+    Size(
+      constraints.maxWidth,
+      constraints.minHeight == 0 ? 50 : constraints.minHeight * 2,
+    ),
+  );
 }

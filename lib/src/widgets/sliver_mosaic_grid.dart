@@ -48,7 +48,7 @@ class SliverMosaicGrid extends StatefulWidget {
   /// Creates a mosaic grid from an explicit list of [children].
   ///
   /// Every child is kept in memory, even while off screen; use
-  /// [SliverMosaicGrid.builder] for long or unbounded lists.
+  /// [SliverMosaicGrid.builder] for long or paged lists.
   SliverMosaicGrid({
     super.key,
     required List<Widget> children,
@@ -183,55 +183,73 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
       }
     }
     RangeError.checkValueInInterval(index, 0, widget.itemCount - 1, 'index');
-    // The first move may land on an estimate — the grid only knows exact
-    // positions for what it has measured — so check again once the viewport
-    // has laid out there, and correct.
-    for (var attempt = 0; attempt < 6; attempt++) {
-      if (!mounted || generation != _revealGeneration) {
-        return;
-      }
-      final renderSliver = _renderSliver;
-      final scrollable = Scrollable.maybeOf(context);
-      if (renderSliver == null || scrollable == null) {
-        return;
-      }
-      final location = await renderSliver.locate(index);
-      if (location == null || !mounted || generation != _revealGeneration) {
-        return;
-      }
-      final position = scrollable.position;
-      if (position.userScrollDirection != ScrollDirection.idle) {
-        // The user is dragging or flinging, maybe since before the target was
-        // measured: the scroll view is theirs now.
-        return;
-      }
-      // The viewport accounts for pinned slivers before the grid and for a
-      // grid that grows towards the start (placed before the center sliver).
-      final target = RenderAbstractViewport.of(renderSliver)
-          .getOffsetToReveal(
-            renderSliver,
-            alignment,
-            rect: _slotRect(renderSliver, location),
-          )
-          .offset
-          .clamp(position.minScrollExtent, position.maxScrollExtent);
-      if ((target - position.pixels).abs() < 0.5) {
-        return;
-      }
-      if (duration != null && duration > Duration.zero && attempt == 0) {
-        await position.animateTo(target, duration: duration, curve: curve);
+    final scrollable = Scrollable.maybeOf(context);
+    if (scrollable == null) {
+      return;
+    }
+    // A scroll that starts from here on is newer than this call and wins; one
+    // already under way is replaced. Listened to, not read at the end: a wheel
+    // notch is over at once.
+    var interrupted = false;
+    final scrolling = scrollable.position.isScrollingNotifier;
+    void onScrolling() => interrupted = interrupted || scrolling.value;
+    scrolling.addListener(onScrolling);
+    try {
+      // The first move may land on an estimate — the grid only knows exact
+      // positions for what it has measured — so check again once the viewport
+      // has laid out there, and correct.
+      for (var attempt = 0; attempt < 6; attempt++) {
         if (!mounted || generation != _revealGeneration) {
           return;
         }
-        if ((position.pixels - target).abs() >= 0.5 && !position.atEdge) {
-          // Stopped short of the target, away from the edges: a touch or a
-          // wheel interrupted it. Do not pull the view back.
+        final renderSliver = _renderSliver;
+        if (renderSliver == null) {
           return;
         }
-      } else {
-        position.jumpTo(target);
+        final location = await renderSliver.locate(index);
+        if (location == null ||
+            !mounted ||
+            generation != _revealGeneration ||
+            interrupted) {
+          return;
+        }
+        final position = scrollable.position;
+        // The viewport accounts for pinned slivers before the grid and for a
+        // grid that grows towards the start (placed before the center sliver).
+        final target = RenderAbstractViewport.of(renderSliver)
+            .getOffsetToReveal(
+              renderSliver,
+              alignment,
+              rect: _slotRect(renderSliver, location),
+            )
+            .offset
+            .clamp(position.minScrollExtent, position.maxScrollExtent);
+        if ((target - position.pixels).abs() < 0.5) {
+          return;
+        }
+        if (duration != null && duration > Duration.zero && attempt == 0) {
+          final animation = position.animateTo(
+            target,
+            duration: duration,
+            curve: curve,
+          );
+          interrupted = false; // that was the start of this animation
+          await animation;
+          if (!mounted || generation != _revealGeneration || interrupted) {
+            return;
+          }
+          if ((position.pixels - target).abs() >= 0.5 && !position.atEdge) {
+            // Stopped short of the target, away from the edges: a touch or a
+            // wheel interrupted it. Do not pull the view back.
+            return;
+          }
+        } else {
+          position.jumpTo(target);
+        }
+        await SchedulerBinding.instance.endOfFrame;
       }
-      await SchedulerBinding.instance.endOfFrame;
+    } finally {
+      scrolling.removeListener(onScrolling);
     }
   }
 
@@ -349,7 +367,8 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
 ///
 /// A scroll of the user's own, while the grid measures its way to the target,
 /// during an [animateToIndex] or between the corrections that follow a jump,
-/// stops the controller from moving the grid any further.
+/// stops the controller from moving the grid any further. A drag or fling that
+/// began before the call is stopped instead, as [ScrollController.jumpTo] does.
 ///
 /// The controller scrolls the grid's own scroll view, the nearest one above
 /// it. A shrink-wrapped grid inside another scroll view cannot scroll by
