@@ -46,6 +46,11 @@ jobs:
             echo "::error::Tag ($tag) does not match pubspec version ($pubspec)"
             exit 1
           fi
+          # The GitHub Release takes its notes from this section.
+          if ! grep -qxF "## $tag" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no '## $tag' section"
+            exit 1
+          fi
 
   publish:
     name: publish

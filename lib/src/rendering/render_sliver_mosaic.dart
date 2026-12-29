@@ -141,9 +141,10 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   MosaicSpanCallback? get columnSpan => _columnSpan;
   MosaicSpanCallback? _columnSpan;
   set columnSpan(MosaicSpanCallback? value) {
-    if (identical(value, _columnSpan)) {
+    if (value == null && _columnSpan == null) {
       return;
     }
+    // The same function may answer differently now: read the spans again.
     _columnSpan = value;
     _aheadLast = -1;
     markNeedsLayout();
@@ -177,6 +178,11 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   static const int _maxCorrectionsPerFrame = 4;
   int _corrections = 0;
 
+  // How many items after a tile that changed size keep their recorded extent.
+  // shortcut: placing them again is linear, on every frame of a tile that
+  // animates its size; replay in slices if lists grow far past this.
+  static const int _maxRestored = 20000;
+
   MosaicLedger? _ledger;
 
   // Per-layout state.
@@ -193,6 +199,9 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
 
   int? _locateIndex;
   Completer<MosaicItemLocation?>? _locateCompleter;
+
+  // How far past the view [measureAhead] asked to measure, until it is done.
+  double? _aheadExtent;
 
   // The narrowest span among the items from [_aheadFrom] on, and the last item
   // that has it, so the scan holds until measuring passes that item.
@@ -234,6 +243,25 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     markNeedsLayout();
     return completer.future;
   }
+
+  /// Whether the grid is measured to its end or to [extent] past the view, so
+  /// that a scroll extent within [extent] is the real one, not an estimate.
+  ///
+  /// If not, measures that far over the next layouts; ask again after a frame.
+  bool measureAhead(double extent) {
+    final ledger = _ledger;
+    if (ledger != null &&
+        (ledger.committedCount >= _itemCount ||
+            ledger.coveredUntil >= _viewEnd + extent)) {
+      return true;
+    }
+    _aheadExtent = extent;
+    markNeedsLayout();
+    return false;
+  }
+
+  double get _viewEnd =>
+      constraints.scrollOffset + constraints.remainingPaintExtent;
 
   void _finishLocate(MosaicItemLocation? location) {
     final completer = _locateCompleter;
@@ -369,7 +397,13 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       ledger.reopenTail();
     }
 
+    final ahead = _aheadExtent;
+    final aheadEnd = ahead == null ? double.negativeInfinity : _viewEnd + ahead;
+
     _Anchor? anchor;
+    // The extents from item [recordedFrom] on, as they were before a change.
+    List<double>? recorded;
+    var recordedFrom = 0;
     var passes = 0;
     while (true) {
       _fill(
@@ -378,11 +412,13 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
         end,
         mustCommit: anchor?.index ?? -1,
         budgetedTarget: _locateIndex ?? -1,
+        budgetedEnd: aheadEnd,
       );
       if (anchor != null) {
         final correction = _anchorCorrection(ledger, anchor);
         anchor = null;
         if (correction != null) {
+          _restore(ledger, recorded, recordedFrom);
           _correct(correction);
           return;
         }
@@ -402,7 +438,18 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       // Some tile changed size (or span) since it was measured: everything
       // from it on moves. Remember what the user is looking at so it stays put.
       anchor = _findAnchor(ledger);
+      if (recorded == null) {
+        recordedFrom = changedFrom;
+        final to = math.min(ledger.measuredCount, changedFrom + _maxRestored);
+        recorded = [
+          for (var i = changedFrom; i < to; i++) ledger.naturalExtent(i),
+        ];
+      }
       ledger.truncate(changedFrom);
+    }
+    _restore(ledger, recorded, recordedFrom);
+    if (ledger.coveredUntil >= aheadEnd || ledger.committedCount >= _count) {
+      _aheadExtent = null;
     }
 
     _settleLocate(ledger);
@@ -476,6 +523,21 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     }
   }
 
+  // Places the items after the ones just measured again from the extents they
+  // had before a tile ahead of them changed, without building them.
+  void _restore(MosaicLedger ledger, List<double>? recorded, int from) {
+    if (recorded == null || ledger.measuredCount < from) {
+      return;
+    }
+    final end = math.min(from + recorded.length, _count);
+    for (var i = ledger.measuredCount; i < end; i++) {
+      ledger.add(_spanOf(i), recorded[i - from]);
+    }
+    if (ledger.measuredCount >= _count) {
+      ledger.close();
+    }
+  }
+
   // Extrapolates the extent of the whole grid from the items placed so far.
   double _estimateExtent(MosaicLedger ledger) {
     final committed = ledger.committedCount;
@@ -487,15 +549,16 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   }
 
   /// Measures items in index order until item [mustCommit] is committed and —
-  /// within the per-layout budget — the ledger covers `[start, end]` and item
-  /// [budgetedTarget] is committed. Whatever the budget leaves out is
-  /// measured on the next frames.
+  /// within the per-layout budget — the ledger covers `[start, end]` and up to
+  /// [budgetedEnd], and item [budgetedTarget] is committed. Whatever the budget
+  /// leaves out is measured on the next frames.
   void _fill(
     MosaicLedger ledger,
     double start,
     double end, {
     int mustCommit = -1,
     int budgetedTarget = -1,
+    double budgetedEnd = double.negativeInfinity,
   }) {
     var overshoot = 0;
     var sliding = false;
@@ -514,7 +577,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
         end == double.infinity ||
         ledger.committedCount == 0 ||
         ledger.committedCount <= mustCommit;
-    bool needsBand() => ledger.coveredUntil < end;
+    bool needsBand() => ledger.coveredUntil < math.max(end, budgetedEnd);
     bool needsTarget() => ledger.committedCount <= budgetedTarget;
     bool needsMore() => needsNow() || needsBand() || needsTarget();
 
@@ -640,14 +703,6 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     }
   }
 
-  // Whether live item [last] stays in `[start, end]` and the measured items
-  // after it start before the band ends: the band needs them built anyway,
-  // however many there are (12 columns hold 36 items in three rows).
-  bool _gapInBand(MosaicLedger ledger, int last, double start, double end) =>
-      last < ledger.committedCount &&
-      ledger.slotOffset(last) + ledger.slotExtent(last) >= start &&
-      _measuredStart(ledger, last + 1) < end;
-
   RenderBox? _childAt(int index) {
     var child = firstChild;
     while (child != null && indexOf(child) < index) {
@@ -672,12 +727,9 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
       child.layout(childConstraints, parentUsesSize: true);
     } else if (lastChild != null &&
         index > indexOf(lastChild!) &&
-        (index - indexOf(lastChild!) <= _maxOvershoot ||
-            _gapInBand(ledger, indexOf(lastChild!), start, end))) {
-      // Right after the live children, or measured items past them that an
-      // earlier window dropped — a quick scroll down after scrolling up.
-      // Build the ones in between rather than drop the live children, which
-      // would lose their state.
+        index - indexOf(lastChild!) <= _maxOvershoot) {
+      // Right after the live children, or a few measured items past them that
+      // an earlier window dropped: build the ones in between.
       do {
         final next = indexOf(lastChild!) + 1;
         child = insertAndLayoutChild(

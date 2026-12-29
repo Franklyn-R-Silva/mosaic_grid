@@ -111,15 +111,22 @@ void main() {
     watch.stop();
     expect(window, bruteWindow(ledger, 90000, 90100));
     expect(window!.$1, 0);
-    // A thousand lookups: a per-column binary search, not a walk over 50k items.
-    expect(watch.elapsedMilliseconds, lessThan(250));
+    // A per-column binary search, not a walk over 50k items: a thousand lookups
+    // take less than a hundred walks, on a machine of any speed.
+    final walks = Stopwatch()..start();
+    for (var i = 0; i < 100; i++) {
+      bruteWindow(ledger, 90000, 90100);
+    }
+    expect(watch.elapsed, lessThan(walks.elapsed));
   });
 
   test('masonry truncate near the end is quick', () {
+    final building = Stopwatch()..start();
     final ledger = MasonryLedger(columnCount: 3, rowGap: 4);
     for (var i = 0; i < 100000; i++) {
       ledger.add(1, 10.0 + i % 50);
     }
+    building.stop();
     final watch = Stopwatch()..start();
     for (var i = 0; i < 1000; i++) {
       ledger
@@ -128,6 +135,7 @@ void main() {
     }
     watch.stop();
     expect(ledger.committedCount, 99991);
-    expect(watch.elapsedMilliseconds, lessThan(250));
+    // A thousand of them cost less than a few replays of the whole list.
+    expect(watch.elapsed, lessThan(building.elapsed * 5));
   });
 }

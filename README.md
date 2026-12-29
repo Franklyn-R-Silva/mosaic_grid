@@ -219,6 +219,9 @@ tile at any width.
   above it. Spans work best in masonry for tiles near the top, like a pinned
   full-width banner.
 
+While a tile many screens tall is in view, masonry keeps every tile placed
+after it, up to the view, built. Tiles of ordinary heights are not affected.
+
 ## Columns
 
 ```dart
@@ -270,6 +273,10 @@ MosaicGrid.builder(
   after a failed one. It fires again when `itemCount` changes, or when the user
   scrolls away from the end and comes back. It never fires while the grid is
   empty; loading the first page is up to you.
+- Do not combine it with `shrinkWrap` inside another scroll view. Such a grid
+  is always at its own end, so every page would load at once. Use a
+  [`SliverMosaicGrid`](#inside-a-customscrollview) in the outer
+  `CustomScrollView` instead.
 - To retry after a failed load, call your loader from the footer's button —
   or let the user scroll back to the end.
 
@@ -425,7 +432,8 @@ is attached. An index outside the grid — any index while it is empty —
 completes them with a `RangeError`. A controller drives one grid at a time; when a grid replaces
 another with the same controller (a new `key`, an `AnimatedSwitcher`), it
 drives the new one. A drag by the user, while the grid measures its way to
-the target or during the animation, stops it.
+the target or during the animation, stops it; so does a mouse wheel. A drag or
+fling that began before the call is stopped by it.
 
 `MosaicSpanCallback` is the type of `columnSpan`: `int Function(int index)`.
 
@@ -520,8 +528,8 @@ the file.
 ## Example app
 
 The [example](example/lib/main.dart) is a small gallery — a paged product
-catalog, a masonry board, and a playground that shows every option with the
-code that produces it:
+catalog, a masonry board, and a playground that shows every option, on wide
+windows with the code that produces it:
 
 ```bash
 cd example

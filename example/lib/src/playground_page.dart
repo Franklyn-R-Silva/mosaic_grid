@@ -198,15 +198,14 @@ class _PlaygroundPageState extends State<PlaygroundPage> {
     ),
     _Section(
       label: 'Options',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        spacing: 8,
         children: [
           FilterChip(
             label: const Text('Wide tiles'),
             selected: _spans,
             onSelected: (value) => setState(() => _spans = value),
           ),
-          const SizedBox(width: 8),
           FilterChip(
             label: const Text('Horizontal'),
             selected: _axis == Axis.horizontal,
