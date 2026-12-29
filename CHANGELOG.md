@@ -4,6 +4,18 @@
 
 ## Unreleased
 
+### Features
+
+- Items inserted or removed above the view no longer move it: with
+  `findItemIndexCallback`, or keyed `children`, the first visible keyed tile
+  stays where it is. **Apps that already pass the callback get this without a
+  change.** If yours moves the scroll offset itself after inserting items,
+  remove that code. At offset 0 nothing is held, as before: to start a replaced
+  list at the top, call `scrollController.jumpTo(0)` when replacing it. (#50)
+- `MosaicGrid` takes `cacheExtent`, `hitTestBehavior` and
+  `semanticChildCount`, as `GridView` does, and forwards them to its scroll
+  view. (#51)
+
 ### Fixes
 
 - `jumpToIndex` and `animateToIndex` work again while the grid is still

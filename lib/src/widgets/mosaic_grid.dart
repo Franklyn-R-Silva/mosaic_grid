@@ -63,14 +63,17 @@ class MosaicGrid extends StatefulWidget {
     this.primary,
     this.physics,
     this.shrinkWrap = false,
+    this.cacheExtent,
     this.padding,
     this.addAutomaticKeepAlives = true,
     this.addRepaintBoundaries = true,
     this.addSemanticIndexes = true,
+    this.semanticChildCount,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
     this.restorationId,
     this.clipBehavior = Clip.hardEdge,
+    this.hitTestBehavior = HitTestBehavior.opaque,
   }) : assert(columnGap >= 0),
        assert(rowGap >= 0),
        assert(endReachedThreshold >= 0),
@@ -107,14 +110,17 @@ class MosaicGrid extends StatefulWidget {
     this.primary,
     this.physics,
     this.shrinkWrap = false,
+    this.cacheExtent,
     this.padding,
     this.addAutomaticKeepAlives = true,
     this.addRepaintBoundaries = true,
     this.addSemanticIndexes = true,
+    this.semanticChildCount,
     this.keyboardDismissBehavior,
     this.dragStartBehavior = DragStartBehavior.start,
     this.restorationId,
     this.clipBehavior = Clip.hardEdge,
+    this.hitTestBehavior = HitTestBehavior.opaque,
   }) : assert(itemCount >= 0),
        assert(columnGap >= 0),
        assert(rowGap >= 0),
@@ -187,6 +193,14 @@ class MosaicGrid extends StatefulWidget {
 
   /// Finds the current index of the tile whose widget has [Key] `key`, so the
   /// tile keeps its state when the items are reordered.
+  ///
+  /// It also keeps the view still: when items are inserted or removed above
+  /// it, the first visible tile with a key that is still in the list stays
+  /// where it is. Only its place along the scroll axis is kept: it may land in
+  /// another column, and the tiles around it may move. At the start of the
+  /// grid nothing is held, so new items at the top show up. Nor is it when the
+  /// visible tiles are sorted anew. The default constructor finds the
+  /// children's keys itself and does the same.
   final ChildIndexGetter? findItemIndexCallback;
 
   /// Controls the scroll position of the grid.
@@ -210,6 +224,13 @@ class MosaicGrid extends StatefulWidget {
   /// short grids, and without [onEndReached].
   final bool shrinkWrap;
 
+  /// How far before and after the visible area, in logical pixels, tiles are
+  /// built. Null means Flutter's default.
+  ///
+  /// A larger value leaves fewer blank tiles on a fast fling and keeps more
+  /// tiles in memory.
+  final double? cacheExtent;
+
   /// Space around the header, tiles and footer. Defaults to the
   /// [MediaQuery] padding along the scroll direction, like [ListView].
   final EdgeInsetsGeometry? padding;
@@ -223,6 +244,10 @@ class MosaicGrid extends StatefulWidget {
   /// Whether to wrap each tile in an [IndexedSemantics].
   final bool addSemanticIndexes;
 
+  /// The number of items announced to assistive technologies. Defaults to
+  /// [itemCount]. See [ScrollView.semanticChildCount].
+  final int? semanticChildCount;
+
   /// How the grid dismisses the keyboard. See
   /// [ScrollView.keyboardDismissBehavior].
   final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
@@ -235,6 +260,9 @@ class MosaicGrid extends StatefulWidget {
 
   /// See [ScrollView.clipBehavior].
   final Clip clipBehavior;
+
+  /// See [ScrollView.hitTestBehavior].
+  final HitTestBehavior hitTestBehavior;
 
   @override
   State<MosaicGrid> createState() => _MosaicGridState();
@@ -401,11 +429,15 @@ class _MosaicGridState extends State<MosaicGrid> {
         primary: widget.primary,
         physics: widget.physics,
         shrinkWrap: widget.shrinkWrap,
-        semanticChildCount: widget.itemCount,
+        // scrollCacheExtent needs Flutter 3.41; the package supports 3.32.
+        // ignore: deprecated_member_use
+        cacheExtent: widget.cacheExtent,
+        semanticChildCount: widget.semanticChildCount ?? widget.itemCount,
         dragStartBehavior: widget.dragStartBehavior,
         keyboardDismissBehavior: widget.keyboardDismissBehavior,
         restorationId: widget.restorationId,
         clipBehavior: widget.clipBehavior,
+        hitTestBehavior: widget.hitTestBehavior,
         slivers: <Widget>[
           Builder(
             builder: (BuildContext context) {

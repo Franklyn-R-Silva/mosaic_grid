@@ -1969,6 +1969,68 @@ void main() {
       expect(view.semanticChildCount, 7);
     });
 
+    for (final builder in [true, false]) {
+      final name = builder ? 'MosaicGrid.builder' : 'MosaicGrid';
+      MosaicGrid grid({
+        double? cacheExtent,
+        HitTestBehavior hitTestBehavior = HitTestBehavior.opaque,
+        int? semanticChildCount,
+      }) => builder
+          ? MosaicGrid.builder(
+              columns: const MosaicColumns.count(1),
+              cacheExtent: cacheExtent,
+              hitTestBehavior: hitTestBehavior,
+              semanticChildCount: semanticChildCount,
+              itemCount: 20,
+              itemBuilder: (_, i) => box(i, 100),
+            )
+          : MosaicGrid(
+              columns: const MosaicColumns.count(1),
+              cacheExtent: cacheExtent,
+              hitTestBehavior: hitTestBehavior,
+              semanticChildCount: semanticChildCount,
+              children: [for (var i = 0; i < 20; i++) box(i, 100)],
+            );
+      CustomScrollView view(WidgetTester tester) =>
+          tester.widget(find.byType(CustomScrollView));
+
+      testWidgets('$name builds tiles as far as cacheExtent', (tester) async {
+        // Tiles past the view are offstage, which finders skip by default.
+        bool isLaidOut(int index) => find
+            .byKey(ValueKey<int>(index), skipOffstage: false)
+            .evaluate()
+            .isNotEmpty;
+
+        // The 600 px view ends at item 5.
+        await tester.pumpWidget(harness(grid(cacheExtent: 50)));
+        expect(isLaidOut(6), isTrue);
+        expect(isLaidOut(7), isFalse);
+
+        await tester.pumpWidget(harness(grid(cacheExtent: 850)));
+        expect(isLaidOut(14), isTrue);
+        expect(isLaidOut(15), isFalse);
+      });
+
+      testWidgets('$name forwards hitTestBehavior', (tester) async {
+        await tester.pumpWidget(harness(grid()));
+        expect(view(tester).hitTestBehavior, HitTestBehavior.opaque);
+
+        await tester.pumpWidget(
+          harness(grid(hitTestBehavior: HitTestBehavior.translucent)),
+        );
+        expect(view(tester).hitTestBehavior, HitTestBehavior.translucent);
+      });
+
+      testWidgets('$name announces itemCount unless semanticChildCount is '
+          'given', (tester) async {
+        await tester.pumpWidget(harness(grid()));
+        expect(view(tester).semanticChildCount, 20);
+
+        await tester.pumpWidget(harness(grid(semanticChildCount: 5)));
+        expect(view(tester).semanticChildCount, 5);
+      });
+    }
+
     testWidgets('wraps tiles as asked', (tester) async {
       Finder inGrid(Type type) => find.descendant(
         of: find.byType(SliverMosaicGrid),
@@ -2646,6 +2708,281 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('items inserted or removed above the view', () {
+    late ScrollController controller;
+    final inits = <int, int>{};
+
+    // Items are ids; negative ids have no key.
+    Future<void> pump(
+      WidgetTester tester,
+      List<int> ids, {
+      MosaicLayout layout = const MosaicLayout.rows(),
+      int columns = 2,
+      bool find = true,
+      bool children = false,
+      double Function(int id) extent = varied,
+    }) {
+      Widget tile(int id) => KeyedSubtree(
+        key: id < 0 ? null : ValueKey('id $id'),
+        child: _Counted(id, extent(id), inits),
+      );
+      return tester.pumpWidget(
+        harness(
+          children
+              ? MosaicGrid(
+                  padding: EdgeInsets.zero,
+                  scrollController: controller,
+                  layout: layout,
+                  columns: MosaicColumns.count(columns),
+                  children: [for (final id in ids) tile(id)],
+                )
+              : MosaicGrid.builder(
+                  padding: EdgeInsets.zero,
+                  scrollController: controller,
+                  layout: layout,
+                  columns: MosaicColumns.count(columns),
+                  itemCount: ids.length,
+                  findItemIndexCallback: find
+                      ? (key) {
+                          final i = ids.indexWhere(
+                            (id) => key == ValueKey('id $id'),
+                          );
+                          return i < 0 ? null : i;
+                        }
+                      : null,
+                  itemBuilder: (_, i) => tile(ids[i]),
+                ),
+        ),
+      );
+    }
+
+    // The first visible item, in list order, and where it is.
+    (int, double) firstVisible(WidgetTester tester, List<int> ids) {
+      for (final id in ids) {
+        if (isBuilt(id) && rectOf(tester, id).bottom > 0) {
+          return (id, rectOf(tester, id).top);
+        }
+      }
+      fail('nothing is visible');
+    }
+
+    final list = [for (var id = 0; id < 200; id++) id];
+    List<int> added(int count) => [for (var i = 0; i < count; i++) 1000 + i];
+
+    setUp(() {
+      controller = ScrollController();
+      inits.clear();
+    });
+    tearDown(() => controller.dispose());
+
+    for (final layout in const [MosaicLayout.rows(), MosaicLayout.masonry()]) {
+      for (final (name, edit) in <(String, List<int> Function(int first))>[
+        ('4 inserted at the start', (_) => [...added(4), ...list]),
+        ('3 inserted at the start', (_) => [...added(3), ...list]),
+        ('60 inserted at the start', (_) => [...added(60), ...list]),
+        (
+          '5 inserted right before it',
+          (first) => [...list.take(first), ...added(5), ...list.skip(first)],
+        ),
+        ('4 removed from the start', (_) => list.sublist(4)),
+        (
+          '3 removed right before it',
+          (first) => [...list.take(first - 3), ...list.skip(first)],
+        ),
+        (
+          'every other one removed',
+          (first) => [
+            for (final id in list)
+              if (id.isEven == first.isEven) id,
+          ],
+        ),
+        (
+          'one moved from below to the start',
+          (first) => [first + 4, ...list.where((id) => id != first + 4)],
+        ),
+      ]) {
+        testWidgets('$layout: $name', (tester) async {
+          await pump(tester, list, layout: layout);
+          controller.jumpTo(2500);
+          await tester.pumpAndSettle();
+          final (first, top) = firstVisible(tester, list);
+
+          final ids = edit(first);
+          await pump(tester, ids, layout: layout);
+          expect(rectOf(tester, first).top, closeTo(top, 0.01));
+          await tester.pumpAndSettle();
+          expect(rectOf(tester, first).top, closeTo(top, 0.01));
+          expect(inits[first], 1);
+
+          // Scrolling back measures what came in, and the start is exact.
+          controller.jumpTo(300);
+          await tester.pumpAndSettle();
+          controller.jumpTo(0);
+          await tester.pumpAndSettle();
+          expect(rectOf(tester, ids.first).topLeft, Offset.zero);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('$layout: the first visible tile itself is removed', (
+        tester,
+      ) async {
+        await pump(tester, list, layout: layout);
+        controller.jumpTo(2500);
+        await tester.pumpAndSettle();
+        final (first, _) = firstVisible(tester, list);
+        final ids = [
+          ...added(4),
+          ...list.where((id) => id != first && id != first + 1),
+        ];
+        final next = ids.firstWhere(
+          (id) =>
+              id > first &&
+              id < 1000 &&
+              isBuilt(id) &&
+              rectOf(tester, id).bottom > 0,
+        );
+        final top = rectOf(tester, next).top;
+        await pump(tester, ids, layout: layout);
+        await tester.pumpAndSettle();
+        expect(rectOf(tester, next).top, closeTo(top, 0.01));
+      });
+    }
+
+    for (final fit in [MosaicRowFit.center, MosaicRowFit.end]) {
+      testWidgets('$fit: a tile that lands in another row stays', (
+        tester,
+      ) async {
+        final layout = MosaicLayout.rows(fit: fit);
+        // Item 40 has 60 px to spare next to 41, and 20 px next to 39.
+        double extent(int id) => const [40.0, 100.0, 40.0, 60.0][id % 4];
+        await pump(tester, list, layout: layout, extent: extent);
+        controller.jumpTo(1600);
+        await tester.pumpAndSettle();
+        final top = rectOf(tester, 40).top;
+        expect(top, fit == MosaicRowFit.end ? 60 : 30);
+        final ids = [...added(3), ...list];
+        await pump(tester, ids, layout: layout, extent: extent);
+        expect(rectOf(tester, 40).top, closeTo(top, 0.01));
+        await tester.pumpAndSettle();
+        expect(rectOf(tester, 40).top, closeTo(top, 0.01));
+      });
+    }
+
+    testWidgets('keyed children keep the view still too', (tester) async {
+      await pump(tester, list, children: true);
+      controller.jumpTo(2500);
+      await tester.pumpAndSettle();
+      final (first, top) = firstVisible(tester, list);
+      await pump(tester, [...added(4), ...list], children: true);
+      expect(rectOf(tester, first).top, closeTo(top, 0.01));
+    });
+
+    testWidgets('a tile without a key does not hold the view', (tester) async {
+      // One column, 100 px each; item 20 is a separator without a key.
+      final ids = [...list]..[20] = -20;
+      double extent(int _) => 100;
+      await pump(tester, ids, columns: 1, extent: extent);
+      controller.jumpTo(2030);
+      await tester.pumpAndSettle();
+      expect(rectOf(tester, 21).top, 70);
+      await pump(tester, [...added(3), ...ids], columns: 1, extent: extent);
+      expect(rectOf(tester, 21).top, 70);
+      expect(controller.offset, 2330);
+    });
+
+    testWidgets('the view does not follow a tile that moves away', (
+      tester,
+    ) async {
+      double extent(int _) => 100;
+      await pump(tester, list, columns: 1, extent: extent);
+      controller.jumpTo(2000);
+      await tester.pumpAndSettle();
+      // To the start, then to the end.
+      final rest = [...list]..remove(20);
+      await pump(tester, [20, ...rest], columns: 1, extent: extent);
+      expect(rectOf(tester, 21).top, 100);
+      await pump(
+        tester,
+        [20, ...rest.where((id) => id != 21), 21],
+        columns: 1,
+        extent: extent,
+      );
+      expect(rectOf(tester, 22).top, closeTo(200, 100));
+      expect(controller.offset, closeTo(2000, 100));
+    });
+
+    testWidgets('a list sorted anew does not move the scroll offset', (
+      tester,
+    ) async {
+      await pump(tester, list, extent: (_) => 100);
+      controller.jumpTo(2500);
+      await tester.pumpAndSettle();
+      await pump(tester, list.reversed.toList(), extent: (_) => 100);
+      expect(controller.offset, 2500);
+    });
+
+    testWidgets('new items at offset 0 show up', (tester) async {
+      await pump(tester, list);
+      await pump(tester, [...added(4), ...list]);
+      expect(controller.offset, 0);
+      expect(rectOf(tester, 1000).top, 0);
+    });
+
+    testWidgets('without findItemIndexCallback the offset stays', (
+      tester,
+    ) async {
+      await pump(tester, list, find: false, extent: (_) => 100);
+      controller.jumpTo(2000);
+      await tester.pumpAndSettle();
+      expect(rectOf(tester, 40).top, 0);
+      await pump(
+        tester,
+        [...added(4), ...list],
+        find: false,
+        extent: (_) => 100,
+      );
+      expect(controller.offset, 2000);
+      expect(rectOf(tester, 40).top, 200);
+    });
+
+    testWidgets('together with a new column count', (tester) async {
+      await pump(tester, list);
+      controller.jumpTo(2500);
+      await tester.pumpAndSettle();
+      final (first, top) = firstVisible(tester, list);
+      await pump(tester, [...added(4), ...list], columns: 3);
+      await tester.pumpAndSettle();
+      expect(rectOf(tester, first).top, closeTo(top, 0.01));
+    });
+
+    testWidgets('a fling goes on from where it was', (tester) async {
+      await pump(tester, list, extent: (_) => 100);
+      controller.jumpTo(3000);
+      await tester.pumpAndSettle();
+      await tester.fling(find.byType(MosaicGrid), const Offset(0, -200), 2000);
+      await tester.pump(const Duration(milliseconds: 50));
+      final (first, top) = firstVisible(tester, list);
+      await pump(tester, [...added(4), ...list], extent: (_) => 100);
+      expect(rectOf(tester, first).top, closeTo(top, 0.01));
+      await tester.pump(const Duration(milliseconds: 16));
+      // A frame of the fling, not a jump back over the two new rows.
+      expect(rectOf(tester, first).top, inInclusiveRange(top - 60, top));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a far insertion builds only what is near the view', (
+      tester,
+    ) async {
+      await pump(tester, list);
+      controller.jumpTo(2500);
+      await tester.pumpAndSettle();
+      final built = inits.length;
+      await pump(tester, [...added(500), ...list]);
+      expect(inits.length - built, lessThan(10));
     });
   });
 }

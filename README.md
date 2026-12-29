@@ -282,9 +282,14 @@ MosaicGrid.builder(
 
 ### Replacing the list
 
-A new search or a new filter replaces the items instead of adding to them. If
-the view is scrolled, it usually jumps back to the top and `onEndReached`
-re-arms on its own. But a list replaced *in place*, with the same length and
+A new search or a new filter replaces the items instead of adding to them. With
+keys and `findItemIndexCallback`, a visible tile that is also in the new list
+[holds the view](#tips), which may land far down that list. To start the new
+list at the top, call `scrollController.jumpTo(0)` together with the `setState`
+that replaces the items.
+
+`onEndReached` usually re-arms on its own when the length changes or the view
+leaves the end. But a list replaced *in place*, with the same length and
 the view still at the end — the first page of a new search, as long as the old
 list was — looks exactly like the old one to the grid. Tell it what the items
 were loaded for:
@@ -377,21 +382,24 @@ child is kept in memory).
 | `endReachedThreshold` | `double` | `400` | Distance from the end that triggers `onEndReached`. |
 | `endReachedKey` | `Object?` | `null` | What the items were loaded for; a new value re-arms `onEndReached`. See [Replacing the list](#replacing-the-list). |
 | `controller` | `MosaicController?` | `null` | Jump or animate to an item. |
-| `findItemIndexCallback` | `ChildIndexGetter?` | `null` (builder only) | Keeps tile state when items are reordered (by key). The default constructor matches the children's keys itself. |
+| `findItemIndexCallback` | `ChildIndexGetter?` | `null` (builder only) | Keeps tile state when items are reordered (by key), and the view still when items are inserted or removed above it. See [Tips](#tips). The default constructor matches the children's keys itself. |
 | `scrollController` | `ScrollController?` | `null` | The scroll position. |
 | `scrollDirection` | `Axis` | `vertical` | Scroll axis. |
 | `reverse` | `bool` | `false` | Scroll from the end. |
 | `primary` | `bool?` | `null` | See `ScrollView.primary`. |
 | `physics` | `ScrollPhysics?` | `null` | Scroll physics. |
 | `shrinkWrap` | `bool` | `false` | Size to content (lays out every tile; keep it for short grids). |
+| `cacheExtent` | `double?` | `null` | Distance before and after the visible area, in pixels, where tiles are built; `null` is Flutter's default. |
 | `padding` | `EdgeInsetsGeometry?` | `MediaQuery` padding | Space around header, tiles and footer. |
 | `addAutomaticKeepAlives` | `bool` | `true` | Wrap tiles in `AutomaticKeepAlive`. |
 | `addRepaintBoundaries` | `bool` | `true` | Wrap tiles in `RepaintBoundary`. |
 | `addSemanticIndexes` | `bool` | `true` | Wrap tiles in `IndexedSemantics`. |
+| `semanticChildCount` | `int?` | `itemCount` | Number of items announced to assistive technologies. |
 | `keyboardDismissBehavior` | `ScrollViewKeyboardDismissBehavior?` | `null` | See `ScrollView`. |
 | `dragStartBehavior` | `DragStartBehavior` | `start` | See `ScrollView`. |
 | `restorationId` | `String?` | `null` | Restores the scroll offset. |
 | `clipBehavior` | `Clip` | `hardEdge` | Viewport clipping. |
+| `hitTestBehavior` | `HitTestBehavior` | `opaque` | See `ScrollView`. |
 
 ### `SliverMosaicGrid`
 
@@ -463,6 +471,16 @@ Column(
 `findItemIndexCallback` to the `.builder` constructor, so tiles keep their
 state instead of being rebuilt at a new index. The `children:` constructors
 match the keys themselves.
+
+**With those keys, the view stays still when items come or go above it.** New
+posts at the top of a feed, or new messages in a `reverse: true` chat while
+the user reads older ones, do not move what the user is looking at: the first
+visible tile with a key keeps its place, or the next one if it was removed. At
+the start of the grid (offset 0) nothing is held, so new items there show up
+and push the rest. Only the place along the scroll axis is kept: the tile may
+land in another column, and the tiles around it may move. In rows, columns stay
+the same when the number of new items is a multiple of the column count and no
+tile spans columns. Sorting the list anew does not hold the view.
 
 **Tiles can change size.** A tile that grows or shrinks (an expanding
 section, an image that loads) re-flows the grid from that tile on. If it is
@@ -602,6 +620,10 @@ there too.
 
 **Do tiles keep their state when the list is filtered or reordered?** Give
 each tile a key and pass `findItemIndexCallback`; see [Tips](#tips).
+
+**Can I add items at the top without moving the view?** Yes, with the same
+keys and `findItemIndexCallback`, once the view is scrolled away from the
+start.
 
 ## Contributing
 
