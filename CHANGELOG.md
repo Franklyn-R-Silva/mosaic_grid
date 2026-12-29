@@ -20,6 +20,9 @@
 
 - A tile that changes size no longer makes the grid forget, and build again,
   the items it had measured after it. The scroll extent stays exact too. (#48)
+- A grid under a `PageStorageKey` that is removed and comes back, such as a tab
+  without keep-alive, shows its tiles in the first frame. It was blank while it
+  measured again every item up to the restored offset. (#49)
 
 ### Example
 

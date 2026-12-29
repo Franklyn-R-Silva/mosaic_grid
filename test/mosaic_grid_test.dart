@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -2254,6 +2256,237 @@ void main() {
       await tester.pump(); // only a slice is measured
       expect(isBuilt(1000), isFalse);
       expect(find.byKey(after), findsNothing);
+    });
+
+    group('under a PageStorageKey, a grid that comes back', () {
+      late PageStorageBucket bucket;
+      late int built;
+      setUp(() {
+        bucket = PageStorageBucket();
+        built = 0;
+      });
+
+      Widget slow(int i, double extent) {
+        built += 1;
+        return _Slow(child: box(i, extent));
+      }
+
+      Future<void> pump(WidgetTester tester, Widget child) =>
+          tester.pumpWidget(harness(PageStorage(bucket: bucket, child: child)));
+
+      Future<void> pumpGrid(
+        WidgetTester tester, {
+        MosaicController? mosaic,
+        MosaicLayout layout = const MosaicLayout.rows(),
+        Key? key = const PageStorageKey<String>('grid'),
+        Object? query,
+        Widget? header,
+        int itemCount = 2000,
+        double Function(int index) extent = varied,
+      }) => pump(
+        tester,
+        MosaicGrid.builder(
+          key: key,
+          padding: EdgeInsets.zero,
+          layout: layout,
+          controller: mosaic,
+          header: header,
+          endReachedKey: query,
+          itemCount: itemCount,
+          itemBuilder: (_, i) => slow(i, extent(i)),
+        ),
+      );
+
+      Future<void> leaveAt(
+        WidgetTester tester,
+        MosaicController mosaic,
+        int index,
+      ) async {
+        final done = mosaic.jumpToIndex(index);
+        await tester.pumpAndSettle();
+        await done;
+        built = 0;
+      }
+
+      for (final layout in const [
+        MosaicLayout.rows(),
+        MosaicLayout.masonry(),
+      ]) {
+        testWidgets('shows its tiles in the first frame: $layout', (
+          tester,
+        ) async {
+          final mosaic = MosaicController();
+          await pumpGrid(tester, mosaic: mosaic, layout: layout);
+          await leaveAt(tester, mosaic, 1200);
+          final before = rectOf(tester, 1200);
+
+          await pump(tester, const SizedBox());
+          await pumpGrid(tester, layout: layout);
+          expect(rectOf(tester, 1200), before);
+          expect(built, lessThan(60));
+
+          // Again, now from the record of a grid that had one itself, and
+          // with a header, which does not make it another grid.
+          await pump(tester, const SizedBox());
+          await pumpGrid(
+            tester,
+            layout: layout,
+            header: const SizedBox(height: 10),
+          );
+          expect(rectOf(tester, 1200), before.translate(0, 10));
+        });
+      }
+
+      testWidgets('measures again the tiles that changed size', (tester) async {
+        final mosaic = MosaicController();
+        await pumpGrid(tester, mosaic: mosaic);
+        await leaveAt(tester, mosaic, 1200);
+        final top = rectOf(tester, 1200).top;
+
+        await pump(tester, const SizedBox());
+        await pumpGrid(tester, extent: (_) => 70);
+        expect(rectOf(tester, 1200), Rect.fromLTWH(0, top, 150, 70));
+        expect(rectOf(tester, 1202).top, top + 70);
+      });
+
+      testWidgets('copes with a list that got shorter', (tester) async {
+        final mosaic = MosaicController();
+        await pumpGrid(tester, mosaic: mosaic);
+        await leaveAt(tester, mosaic, 1200);
+
+        await pump(tester, const SizedBox());
+        await pumpGrid(tester, itemCount: 1000);
+        await tester.pumpAndSettle(); // the restored offset is past the end
+        expect(
+          math.max(rectOf(tester, 998).bottom, rectOf(tester, 999).bottom),
+          closeTo(600, 0.5),
+        );
+      });
+
+      testWidgets('drops what it kept if the list is another one', (
+        tester,
+      ) async {
+        final mosaic = MosaicController();
+        await pumpGrid(tester, mosaic: mosaic, query: 'a');
+        await leaveAt(tester, mosaic, 1200);
+
+        await pump(tester, const SizedBox());
+        await pumpGrid(tester, query: 'b');
+        expect(isBuilt(1200), isFalse); // still measuring its way there
+      });
+
+      testWidgets('keeps nothing without the key', (tester) async {
+        final mosaic = MosaicController();
+        await pumpGrid(tester, key: null, mosaic: mosaic);
+        await leaveAt(tester, mosaic, 1200);
+
+        await pump(tester, const SizedBox());
+        await pumpGrid(tester, key: null, mosaic: mosaic);
+        expect(rectOf(tester, 0).top, 0);
+        mosaic.jumpToIndex(1200).ignore();
+        await tester.pump();
+        expect(mosaic.isAttached, isTrue);
+        expect(isBuilt(1200), isFalse);
+      });
+
+      testWidgets('does not mix with one inside a tile', (tester) async {
+        final mosaic = MosaicController();
+        // Without a key of its own, its offset would take the outer one's
+        // place, as in any scroll view.
+        final inner = ScrollController(keepScrollOffset: false);
+        addTearDown(inner.dispose);
+        Future<void> pumpNested() => pump(
+          tester,
+          MosaicGrid.builder(
+            key: const PageStorageKey<String>('outer'),
+            padding: EdgeInsets.zero,
+            controller: mosaic,
+            itemCount: 2000,
+            itemBuilder: (_, i) => i == 1201
+                ? SizedBox(
+                    height: 100,
+                    child: MosaicGrid(
+                      scrollController: inner,
+                      scrollDirection: Axis.horizontal,
+                      children: const [SizedBox(width: 20)],
+                    ),
+                  )
+                : slow(i, 100),
+          ),
+        );
+        await pumpNested();
+        await leaveAt(tester, mosaic, 1200);
+        final before = rectOf(tester, 1200);
+
+        await pump(tester, const SizedBox());
+        await pumpNested();
+        expect(rectOf(tester, 1200), before);
+      });
+
+      testWidgets('does not mix with another grid of the scroll view', (
+        tester,
+      ) async {
+        final mosaic = MosaicController();
+        Future<void> pumpGrids() => pump(
+          tester,
+          CustomScrollView(
+            key: const PageStorageKey<String>('grids'),
+            slivers: [
+              SliverMosaicGrid.builder(
+                itemCount: 600,
+                itemBuilder: (_, i) => slow(-1 - i, 50),
+              ),
+              SliverMosaicGrid.builder(
+                controller: mosaic,
+                itemCount: 2000,
+                itemBuilder: (_, i) => slow(i, 100),
+              ),
+            ],
+          ),
+        );
+        await pumpGrids();
+        await leaveAt(tester, mosaic, 1200);
+        final before = rectOf(tester, 1200);
+
+        await pump(tester, const SizedBox());
+        await pumpGrids();
+        expect(rectOf(tester, 1200), before);
+        expect(built, lessThan(60));
+      });
+
+      testWidgets('with a key of its own, may move among the slivers', (
+        tester,
+      ) async {
+        final mosaic = MosaicController();
+        Future<void> pumpGrids({bool banner = false}) => pump(
+          tester,
+          CustomScrollView(
+            key: const PageStorageKey<String>('grids'),
+            slivers: [
+              if (banner) const SliverToBoxAdapter(child: SizedBox(height: 10)),
+              SliverMosaicGrid.builder(
+                key: const PageStorageKey<String>('first'),
+                itemCount: 600,
+                itemBuilder: (_, i) => slow(-1 - i, 50),
+              ),
+              SliverMosaicGrid.builder(
+                key: const PageStorageKey<String>('second'),
+                controller: mosaic,
+                itemCount: 2000,
+                itemBuilder: (_, i) => slow(i, 100),
+              ),
+            ],
+          ),
+        );
+        await pumpGrids();
+        await leaveAt(tester, mosaic, 1200);
+        final before = rectOf(tester, 1200);
+
+        await pump(tester, const SizedBox());
+        await pumpGrids(banner: true);
+        expect(rectOf(tester, 1200), before.translate(0, 10));
+        expect(built, lessThan(60));
+      });
     });
 
     testWidgets('a new layout is applied to a grid on screen', (tester) async {

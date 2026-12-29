@@ -68,6 +68,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     required double rowGap,
     required int itemCount,
     MosaicSpanCallback? columnSpan,
+    MosaicLedger? restored,
   }) : assert(columnGap >= 0),
        assert(rowGap >= 0),
        assert(itemCount >= 0),
@@ -76,7 +77,8 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
        _columnGap = columnGap,
        _rowGap = rowGap,
        _itemCount = itemCount,
-       _columnSpan = columnSpan;
+       _columnSpan = columnSpan,
+       _restored = restored;
 
   /// How many columns the cross axis is split into.
   MosaicColumns get columns => _columns;
@@ -184,6 +186,14 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   static const int _maxRestored = 20000;
 
   MosaicLedger? _ledger;
+
+  // What an earlier grid over the same list recorded, until the first layout
+  // places the items from it.
+  MosaicLedger? _restored;
+
+  /// What the grid has recorded of its items, for a later grid over the same
+  /// list to start from. Null if it is empty.
+  MosaicLedger? get record => _ledger ?? _restored;
 
   // Per-layout state.
   double _stride = 0.0;
@@ -342,7 +352,7 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
     _count = _itemCount;
 
     if (_count == 0) {
-      _ledger = null;
+      _ledger = _restored = null;
       collectGarbage(childCount, 0);
       _unpark();
       geometry = SliverGeometry.zero;
@@ -362,8 +372,9 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
         !ledger.matches(_layout)) {
       // The old placement no longer applies. Place everything again, keeping
       // the item at the top of the viewport where it was.
-      final previous = ledger;
-      final anchor = previous == null ? null : _findAnchor(previous);
+      final previous = ledger ?? _restored;
+      _restored = null;
+      final anchor = ledger == null ? null : _findAnchor(ledger);
       _aheadLast = -1; // spans clamp to the new column count
       ledger = _ledger = MosaicLedger.forLayout(
         _layout,
@@ -515,7 +526,8 @@ class RenderSliverMosaic extends RenderSliverMultiBoxAdaptor {
   // freeze the frame in which the column count changed. A new row gap or
   // layout keeps every extent exact. New column widths make them those of the
   // old width until each tile is measured again, as it comes into view —
-  // [_place] notices the difference, and the anchor keeps the view still.
+  // [_place] notices the difference, and the anchor keeps the view still. The
+  // same goes for a [previous] left by an earlier grid.
   void _replay(MosaicLedger previous, MosaicLedger ledger) {
     final count = math.min(previous.measuredCount, _count);
     for (var i = 0; i < count; i++) {

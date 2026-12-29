@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../mosaic_columns.dart';
 import '../mosaic_layout.dart';
 import '../rendering/mosaic_cell.dart';
+import '../rendering/mosaic_ledger.dart';
 import '../rendering/render_sliver_mosaic.dart';
 
 /// A sliver that lays its children out as a mosaic grid, building them lazily
@@ -41,6 +42,9 @@ import '../rendering/render_sliver_mosaic.dart';
 /// )
 /// ```
 /// {@end-tool}
+///
+/// Under a [PageStorageKey], a grid that is removed and comes back keeps the
+/// sizes it had measured, next to the scroll offset its scroll view keeps.
 ///
 /// Use it inside a [CustomScrollView]. For a ready-made scroll view with a
 /// header, a footer and end-of-list loading, see `MosaicGrid`.
@@ -141,6 +145,13 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
   // undoing the newer one.
   int _revealGeneration = 0;
 
+  // Where the grid leaves its measurements when it is removed, and what its
+  // items were loaded for. As of the last build: in [deactivate], the tree
+  // above may be out of reach.
+  PageStorageBucket? _storage;
+  Object? _storageId;
+  Object? _listKey;
+
   @override
   void initState() {
     super.initState();
@@ -160,6 +171,74 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
   void dispose() {
     widget.controller?._detach(this);
     super.dispose();
+  }
+
+  @override
+  void deactivate() {
+    final id = _storageId;
+    if (id != null) {
+      _storage?.writeState(context, (
+        _listKey,
+        _renderSliver?.record,
+      ), identifier: id);
+    }
+    super.deactivate();
+  }
+
+  // Finds the [PageStorageKey]s above the grid, as its scroll view does to
+  // store the offset; without one, nothing is stored. Scroll views count too,
+  // so a grid inside a tile does not take the place of the one around it, and
+  // so does the grid's place among the slivers of its own scroll view, up to
+  // the first key: what has one may move.
+  void _findStorage() {
+    _listKey = null;
+    Object id = RenderSliverMosaic;
+    var keyed = false;
+    var amongSlivers = true;
+    bool visit(Element element) {
+      final widget = element.widget;
+      final slot = element.slot;
+      if (amongSlivers && widget is MosaicListKey) {
+        // The only grid of a MosaicGrid: a header that comes or goes before
+        // it makes no difference.
+        _listKey = widget.value;
+        id = RenderSliverMosaic;
+        amongSlivers = false;
+      }
+      final key = widget.key;
+      if (key is PageStorageKey) {
+        id = (id, key);
+        keyed = true;
+        amongSlivers = false;
+      }
+      if (widget is Scrollable) {
+        id = (id, Scrollable);
+        amongSlivers = false;
+      } else if (amongSlivers && slot is IndexedSlot) {
+        id = (id, slot.index);
+      }
+      return widget is! PageStorage;
+    }
+
+    if (visit(context as Element)) {
+      context.visitAncestorElements(visit);
+    }
+    _storage = PageStorage.maybeOf(context);
+    _storageId = keyed ? id : null;
+  }
+
+  // What an earlier grid left there, unless it was over another list.
+  MosaicLedger? _readStorage() {
+    final id = _storageId;
+    final stored = id == null
+        ? null
+        : _storage?.readState(context, identifier: id) as Object?;
+    return switch (stored) {
+      (final Object? listKey, final MosaicLedger ledger)
+          when listKey == _listKey =>
+        ledger,
+      _ => null,
+    };
   }
 
   RenderSliverMosaic? get _renderSliver {
@@ -312,6 +391,7 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
 
   @override
   Widget build(BuildContext context) {
+    _findStorage();
     return _SliverMosaic(
       delegate: SliverChildBuilderDelegate(
         _buildCell,
@@ -331,6 +411,7 @@ class _SliverMosaicGridState extends State<SliverMosaicGrid> {
       rowGap: widget.rowGap,
       itemCount: widget.itemCount,
       columnSpan: widget.columnSpan,
+      restored: _readStorage(),
     );
   }
 }
@@ -450,6 +531,7 @@ class _SliverMosaic extends SliverMultiBoxAdaptorWidget {
     required this.rowGap,
     required this.itemCount,
     required this.columnSpan,
+    required this.restored,
   });
 
   final MosaicColumns columns;
@@ -458,6 +540,9 @@ class _SliverMosaic extends SliverMultiBoxAdaptorWidget {
   final double rowGap;
   final int itemCount;
   final MosaicSpanCallback? columnSpan;
+
+  // Only for a new render object: one with a layout has its own record.
+  final MosaicLedger? restored;
 
   @override
   RenderSliverMosaic createRenderObject(BuildContext context) {
@@ -470,6 +555,7 @@ class _SliverMosaic extends SliverMultiBoxAdaptorWidget {
       rowGap: rowGap,
       itemCount: itemCount,
       columnSpan: columnSpan,
+      restored: restored,
     );
   }
 
@@ -486,6 +572,21 @@ class _SliverMosaic extends SliverMultiBoxAdaptorWidget {
       ..itemCount = itemCount
       ..columnSpan = columnSpan;
   }
+}
+
+/// Tells the grid of a `MosaicGrid` what its items were loaded for.
+class MosaicListKey extends StatelessWidget {
+  /// Creates a list key for the grid in [child].
+  const MosaicListKey({super.key, required this.value, required this.child});
+
+  /// The `endReachedKey` of the `MosaicGrid`.
+  final Object? value;
+
+  /// The grid.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
 }
 
 /// Wraps each tile of a mosaic grid in a [RenderMosaicCell].
